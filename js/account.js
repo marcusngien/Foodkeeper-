@@ -31,7 +31,7 @@
     pending_review: 'Submitted. We are reviewing your details. The result will show here.',
     verified:       'Your organisation is verified. Your roles are active.',
     rejected:       'Your profile was not approved. Read the feedback, fix the details and submit again.',
-    suspended:      'This organisation is suspended. Contact the Food Keeper team.'
+    suspended:      'This organisation is suspended. Contact the FoodLoop team.'
   };
   const CAPS = {
     receiver: { label: 'Receiver', icon: ic('hand'), text: 'Browse donations, accept offers and confirm what you receive.' },
@@ -160,7 +160,7 @@
       const mk = (window.fkMarket ? window.fkMarket.nav() : []).map(([v, l]) => item(v, l)).join('');
       const logo = biz && biz.logo ? `<img class="sb-org-logo" src="${esc(biz.logo)}" alt="" />` : '';
       nav.innerHTML = `
-        <button class="sb-brand" onclick="goHome()" aria-label="Food Keeper"><svg viewBox="148 190 1252 480" aria-hidden="true"><use href="#fk-lockup"/></svg></button>
+        <button class="sb-brand" onclick="goHome()" aria-label="FoodLoop"><svg viewBox="148 190 1252 480" aria-hidden="true"><use href="#fk-lockup"/></svg></button>
         <div class="sb-org">${logo}<div><b>${esc(biz ? biz.orgName : 'Your organisation')}</b>${chip(bizStatus())}</div></div>
         <div class="sb-group">${item('biz-home')}${mk}${item('biz-profile')}${isAdmin ? item('biz-admin') : ''}</div>
         <div class="sb-bottom">
@@ -302,7 +302,7 @@
       : '<p class="pg-muted">No roles chosen yet. Pick at least one in your organisation profile.</p>';
 
     root.innerHTML = `<section class="pg-view pg-biz">
-      ${hero(tone, f.orgName ? esc(f.orgName) : 'Welcome to Food Keeper for business.', `${chip(s)} &nbsp;${STATUS_TEXT[s]}`, act)}
+      ${hero(tone, f.orgName ? esc(f.orgName) : 'Welcome to FoodLoop for business.', `${chip(s)} &nbsp;${STATUS_TEXT[s]}`, act)}
       <section class="pg-strip">${kpi(s === 'none' ? '–' : STATUS[s].label, 'Verification status')}${kpi((f.capabilities || []).length || '–', 'Roles')}${kpi(f.state ? esc(f.state) : '–', f.district ? esc(f.district) : 'Region')}${kpi(fmtTs(f.submittedAt), 'Submitted')}</section>
       <div class="pg-body">
         <div class="pg-main">
