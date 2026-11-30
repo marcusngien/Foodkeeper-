@@ -218,7 +218,7 @@
         ? `<ul class="pg-mini">${topStores.map(([n, v]) => `<li><span class="pg-grow">${esc(n)}</span><b>${RM(v)}</b></li>`).join('')}</ul>`
         : '<p class="pg-muted">Your most-used stores show up here once you save a purchase.</p>', 'tint-yellow') +
       card('Where records come from', `<ul class="pg-mini"><li><span class="pg-grow">Receipt scanner</span><b>${nR}</b></li><li><span class="pg-grow">Added by hand</span><b>${purchases.length - nR}</b></li></ul>`) +
-      card('Adding older shops', '<p class="pg-muted">Food Keeper never guesses when you bought something. Add a past shop yourself and pick its real date.</p><button class="pg-btn line" onclick="pcOpen()">Add purchase</button>', 'tint-green');
+      card('Adding older shops', '<p class="pg-muted">FoodLoop never guesses when you bought something. Add a past shop yourself and pick its real date.</p><button class="pg-btn line" onclick="pcOpen()">Add purchase</button>', 'tint-green');
 
     if (loadError) {
       list.innerHTML = '<div class="empty"><div class="empty-icon">' + ic('alert') + '</div><p>Could not load purchases. The Firestore rules probably do not allow the <b>purchases</b> collection yet. Publish the rules from <b>firestore.rules</b> and reload.</p></div>';
@@ -453,7 +453,7 @@
       card('Biggest category changes', diffs.length && lm.length
         ? `<ul class="pg-mini">${diffs.map(([c, v]) => `<li><span class="pg-emo">${catIc(c)}</span><span class="pg-grow">${CAT_LABEL[c] || 'Other'}</span><b>${v >= 0 ? '+' : '−'}${RM(Math.abs(v))}</b></li>`).join('')}</ul>`
         : '<p class="pg-muted">Needs purchases from both months to compare.</p>') +
-      card('Keep it accurate', '<p class="pg-muted">Charts only count saved purchases. If you shopped before using Food Keeper, add those shops with their real dates.</p><button class="pg-btn line" onclick="switchView(\'purchases\'); pcOpen()">Add past purchase</button>', 'tint-green');
+      card('Keep it accurate', '<p class="pg-muted">Charts only count saved purchases. If you shopped before using FoodLoop, add those shops with their real dates.</p><button class="pg-btn line" onclick="switchView(\'purchases\'); pcOpen()">Add past purchase</button>', 'tint-green');
   }
 
   function renderAll() { renderPurchases(); renderSpending(); }
