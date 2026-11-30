@@ -280,7 +280,7 @@ const QUIZ_QUESTIONS = [
   { q: "Which organisation published the Food Waste Index Report 2024?", opts: ["WHO","FAO","UNEP","UNESCO"], ans: 2 },
   { q: "What is the best way to use vegetables that are about to expire?", opts: ["Throw them away","Make a soup or stir fry","Leave them and hope for the best","Buy new ones"], ans: 1 },
   { q: "Which 5R involves using leftover food packaging or containers creatively?", opts: ["Refuse","Reduce","Recycle","Repair"], ans: 2 },
-  { q: "What does Food Keeper's Monthly Waste tracker record?", opts: ["Number of items added","Total Ringgit value of wasted food","Number of recipes generated","Shopping list length"], ans: 1 },
+  { q: "What does FoodLoop's Monthly Waste tracker record?", opts: ["Number of items added","Total Ringgit value of wasted food","Number of recipes generated","Shopping list length"], ans: 1 },
 ];
 
 let quizCurrent = 0;
@@ -507,7 +507,7 @@ function renderAwareness() {
         <div class="r-icon">${ic('trendDown')}</div>
         <h4>Buy Less, Waste Less</h4>
         <p>Buy only what you will consume. Cook in smaller portions. Track expiry dates and use food before it spoils. Plan your meals for the week ahead.</p>
-        <div class="r-tip">${ic('bulb')} Tip: A shopping list prevents over-purchasing. Food Keeper's Shopping List helps!</div>
+        <div class="r-tip">${ic('bulb')} Tip: A shopping list prevents over-purchasing. FoodLoop's Shopping List helps!</div>
       </div>
       <div class="awareness-5r-card r3">
         <div class="r-num">3</div>
@@ -538,7 +538,7 @@ function renderAwareness() {
     <div class="awareness-cta">
       <div class="awareness-cta-icon">${ic('leaf')}</div>
       <h3>Ready to Make a Change?</h3>
-      <p>Start tracking your food today with Food Keeper. Every item saved is money in your pocket and methane kept out of the atmosphere.</p>
+      <p>Start tracking your food today with FoodLoop. Every item saved is money in your pocket and methane kept out of the atmosphere.</p>
       <button class="btn-primary" style="background:var(--accent); color:white; margin-top:12px; width:auto; padding:12px 28px;" onclick="switchView('pantry')">Go to My Pantry →</button>
     </div>
   `;
@@ -819,7 +819,7 @@ async function addWasteEntry(f) {
 }
 
 // ── VIEWS ──
-const ALL_VIEWS = ['pantry','shopping','waste','recipes','receipt','leaderboard','awareness','quiz'];
+const ALL_VIEWS = ['pantry','shopping','waste','recipes','receipt','leaderboard','awareness','quiz','impact'];
 
 const OUTSIDE_VIEWS = ['awareness','quiz'];
 let currentSection = 'home';
@@ -884,6 +884,7 @@ function switchView(viewName) {
   if (viewName === 'leaderboard') renderLeaderboard();
   if (viewName === 'awareness')   renderAwareness();
   if (viewName === 'quiz')        renderQuiz();
+  if (viewName === 'impact' && typeof renderImpactCenter === 'function') renderImpactCenter();
   updateBackButtons();
 }
 
@@ -1200,7 +1201,7 @@ function sendNotifications() {
   if (expired.length) body += `${expired.length} items expired! `;
   if (today_.length)  body += `${today_.length} expiring today! `;
   if (soon_.length)   body += `${soon_.length} expiring soon.`;
-  new Notification('Food Keeper Alert', { body });
+  new Notification('FoodLoop Alert', { body });
   localStorage.setItem(NOTIF_KEY, today());
 }
 
@@ -1234,7 +1235,7 @@ async function ensurePuter() {
 // ── AI RECIPES ──
 async function generateAICustomMenu() {
   const outputDiv = document.getElementById('recipes-list-container');
-  if (outputDiv) outputDiv.innerHTML = '<div class="loading">Food Keeper AI analyzing your ingredients... Please wait...</div>';
+  if (outputDiv) outputDiv.innerHTML = '<div class="loading">FoodLoop AI analyzing your ingredients... Please wait...</div>';
   try {
     await ensurePuter();   // 放最前面，浏览器才不会拦截登录弹窗
     if (!foods.length) { if (outputDiv) outputDiv.innerHTML = '<div class="empty">' + ic('basket') + ' Add ingredients first.</div>'; return; }
@@ -1254,7 +1255,7 @@ Requirements:
     if (outputDiv) {
       outputDiv.innerHTML = `
         <div class="recipe-card" style="background:var(--surface);padding:24px;border-radius:12px;border:1px solid var(--border2);margin-top:15px;">
-          <span style="background:var(--accent);color:white;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;display:inline-block;margin-bottom:15px;">Food Keeper AI Custom Menu</span>
+          <span style="background:var(--accent);color:white;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;display:inline-block;margin-bottom:15px;">FoodLoop AI Custom Menu</span>
           <div class="ai-generated-html">${response.toString()}</div>
         </div>`;
     }
