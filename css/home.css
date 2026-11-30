@@ -1,4 +1,4 @@
-/* ═══ Food Keeper — Kitchen Command Center ═══ 放在 style.css 之后加载 */
+/* ═══ FoodLoop — Kitchen Command Center ═══ 放在 style.css 之后加载 */
 
 /* 四色品牌：Forest #176B45 / Yellow #F4D84A / Blue #4C91D8 / Warm white #F8FAF6（只覆盖浅色主题，深色不动）*/
 [data-theme="light"] { --bg: #F8FAF6; --accent: #176B45; --accent-light: #E3F1E8; }
@@ -156,8 +156,8 @@
 /* ── Logo（SVG 画的，文字颜色跟着主题变）── */
 :root { --fk-ink1: #04472f; --fk-ink2: #2f8a40; --fk-ink3: #0f5a3a; }
 [data-theme="dark"] { --fk-ink1: #e4f3e6; --fk-ink2: #86d391; --fk-ink3: #bfe0c6; }
-.logo-img { width: 32px; height: 32px; flex-shrink: 0; }
-.auth-logo-svg { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto; }
+.logo-img { width: 36px; height: 36px; flex-shrink: 0; object-fit: contain; }
+.auth-logo-svg { display: block; width: 100%; max-width: 340px; height: auto; margin: 0 auto; object-fit: contain; }
 
 /* ── 线条图标（js/icons.js 的 ic()）── */
 .ic { vertical-align: -0.14em; }
@@ -170,3 +170,85 @@
 .lb-rank .medal .ic { width: 1.3em; height: 1.3em; }
 .medal-gold { color: #d4a017; } .medal-silver { color: #98a1ab; } .medal-bronze { color: #b87333; }
 .food-select .ic, .shop-check .ic { width: 0.9em; height: 0.9em; stroke-width: 2.4; vertical-align: middle; }
+
+/* ── FoodLoop UI refinement: clearer hierarchy and impact-led dashboard ── */
+#home-dashboard { gap: 28px; }
+.hd-hero { position: relative; overflow: hidden; padding: 34px 34px 36px; border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border)); border-radius: 22px; background: radial-gradient(circle at 88% 15%, color-mix(in srgb, var(--fk-yellow) 22%, transparent), transparent 30%), linear-gradient(120deg, color-mix(in srgb, var(--accent-light) 72%, var(--surface)), var(--surface)); }
+.hd-hero h2 { max-width: 10ch; font-size: clamp(36px, 4.2vw, 54px); }
+.hd-hero p { max-width: 38ch; line-height: 1.65; }
+.hd-art { max-width: 330px; filter: drop-shadow(0 16px 22px rgba(20,80,45,.08)); }
+.hd-btn { border-radius: 11px; box-shadow: 0 2px 5px rgba(20,50,30,.06); }
+.hd-btn.solid { box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 20%, transparent); }
+.hd-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+.ov-card { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px solid var(--border2); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.ov-kicker { color: var(--text2); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.ov-total { background: linear-gradient(145deg, var(--surface), color-mix(in srgb, var(--accent-light) 65%, var(--surface))); }
+.ov-num { font-size: 48px; letter-spacing: -2px; color: var(--accent); }
+.ov-lbl { margin-top: 2px; }
+.ov-foot { margin-top: auto; padding-top: 7px; color: var(--text2); font-size: 11px; line-height: 1.45; }
+.ov-alert { border-top: 3px solid var(--fk-yellow); }
+.ov-alert.on { background: color-mix(in srgb, var(--fk-yellow) 12%, var(--surface)); }
+.ov-alert-num { font: 700 42px/1 var(--font-mono); color: var(--text); }
+.ov-alert strong { font-size: 14px; }
+.ov-alert p { min-height: 18px; color: var(--text2); font-size: 12px; overflow-wrap: anywhere; }
+.ov-record { border-top: 3px solid var(--accent); }
+.ov-money { font: 700 30px/1.2 var(--font-mono); letter-spacing: -1px; color: var(--accent); }
+.ov-record .ov-side { border: 0; padding: 0; font-size: 12px; }
+.ov-record .ov-side strong { font-size: 16px; }
+.hd-pantry { border-radius: 16px; box-shadow: var(--shadow); }
+.hd-pantry header { gap: 12px; }
+.hd-recipe { border-radius: 16px; min-height: 100%; border: 1px solid color-mix(in srgb, var(--fk-blue) 22%, var(--border)); }
+.hd-quick { gap: 8px; border: 0; }
+.hd-quick button { min-height: 58px; border: 1px solid var(--border2); border-radius: 12px; background: var(--surface); }
+.hd-quick button:hover { border-color: var(--accent); transform: translateY(-2px); }
+.hd-impact-intro { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 22px 24px; border-radius: 16px; background: var(--surface2); }
+.hd-impact-intro h3 { margin: 5px 0 7px; font-size: clamp(18px, 2vw, 23px); }
+.hd-impact-intro p { max-width: 58ch; color: var(--text2); font-size: 13px; line-height: 1.6; }
+.impact-pill { flex-shrink: 0; display: flex; align-items: center; gap: 9px; padding: 10px 14px; border: 1px solid var(--border2); border-radius: 999px; background: var(--surface); color: var(--text2); font-size: 12px; font-weight: 700; }
+.impact-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-light); }
+.hd-explore article { border-radius: 16px; }
+.ex-aware { border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border)); }
+.ex-lb { border-top-width: 3px; border-radius: 16px; }
+.hd-life { padding: 22px 24px; border: 1px solid var(--border2); border-radius: 16px; background: var(--surface); }
+.hd-life ol { padding-top: 8px; }
+@media (max-width: 960px) {
+  .hd-hero { padding: 26px; }
+  .hd-overview { grid-template-columns: 1fr 1fr; }
+  .ov-total { grid-column: 1 / -1; }
+  .hd-impact-intro { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 560px) {
+  .hd-hero { padding: 23px 20px; border-radius: 16px; }
+  .hd-overview { grid-template-columns: 1fr; }
+  .ov-total { grid-column: auto; }
+  .hd-quick { display: grid; grid-template-columns: 1fr 1fr; }
+  .hd-quick button { min-width: 0; font-size: 12px; }
+  .impact-pill { white-space: normal; }
+}
+
+/* FoodLoop Impact Center */
+.impact-page-hero{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:30px 34px;margin:0 0 18px;border:1px solid var(--border2);border-radius:20px;background:linear-gradient(120deg,color-mix(in srgb,var(--accent-light) 78%,var(--surface)),var(--surface));}
+.impact-page-hero h2{margin:8px 0;font-size:clamp(25px,3vw,36px);letter-spacing:-1.2px;color:var(--text);}
+.impact-page-hero p{max-width:60ch;color:var(--text2);line-height:1.6;font-size:14px;}
+.impact-hero-mark{display:grid;place-items:center;width:100px;height:100px;flex:0 0 100px;border-radius:28px;background:var(--surface);color:var(--accent);box-shadow:var(--shadow);}
+.impact-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px;}
+.impact-metric{display:flex;flex-direction:column;gap:9px;min-width:0;padding:19px;border:1px solid var(--border2);border-radius:16px;background:var(--surface);box-shadow:var(--shadow);}
+.impact-metric span{font-size:10px;font-weight:800;letter-spacing:.09em;color:var(--text2);}
+.impact-metric strong{font:700 clamp(24px,3vw,34px)/1.1 var(--font-mono);color:var(--accent);overflow-wrap:anywhere;}
+.impact-metric small{font-size:11px;color:var(--text2);line-height:1.45;}
+.impact-chart-card{padding:24px;border:1px solid var(--border2);border-radius:18px;background:var(--surface);box-shadow:var(--shadow);}
+.impact-section-head{display:flex;justify-content:space-between;align-items:center;gap:16px;}
+.impact-section-head h3{margin:5px 0;font-size:19px;}
+.impact-section-head p{font-size:12px;color:var(--text2);}
+.impact-chart{height:190px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px;align-items:end;margin-top:24px;padding:0 12px;border-bottom:1px solid var(--border2);}
+.impact-month{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;min-width:0;}
+.impact-bar-wrap{height:125px;width:min(100%,48px);display:flex;align-items:flex-end;justify-content:center;border-radius:9px 9px 3px 3px;background:var(--surface2);overflow:hidden;}
+.impact-bar{width:100%;min-height:4px;border-radius:8px 8px 2px 2px;background:linear-gradient(180deg,var(--fk-lime,#b7d43a),var(--accent));}
+.impact-month b{font-size:11px;color:var(--text);}.impact-month small{font-size:10px;color:var(--text2);white-space:nowrap;}
+.impact-chart-note{margin-top:14px;font-size:11px;color:var(--text2);line-height:1.5;}
+.impact-next-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px;}
+.impact-next-grid article{padding:21px;border:1px solid var(--border2);border-radius:16px;background:var(--surface);}
+.impact-next-icon{display:grid;place-items:center;width:44px;height:44px;margin-bottom:12px;border-radius:13px;background:var(--accent-light);color:var(--accent);}
+.impact-next-grid h3{margin-bottom:7px;font-size:16px;}.impact-next-grid p{min-height:42px;margin-bottom:12px;font-size:12px;line-height:1.55;color:var(--text2);}
+@media(max-width:850px){.impact-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.impact-next-grid{grid-template-columns:1fr 1fr;}}
+@media(max-width:560px){.impact-page-hero{padding:22px;}.impact-hero-mark{width:64px;height:64px;flex-basis:64px;border-radius:18px;}.impact-metrics{grid-template-columns:1fr 1fr;}.impact-metric{padding:14px;}.impact-chart-card{padding:17px;}.impact-section-head{align-items:flex-start;flex-direction:column;}.impact-chart{gap:7px;padding:0 2px;}.impact-next-grid{grid-template-columns:1fr;}}
