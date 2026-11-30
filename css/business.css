@@ -124,3 +124,21 @@ body.fk-acct-loading #app { visibility: hidden; }
   .biz-cap { grid-template-columns: 34px 1fr; } .biz-cap .pg-tag { grid-column: 2; justify-self: start; }
   .biz-dl { grid-template-columns: 1fr; gap: 2px; } .biz-dl dd { margin-bottom: 8px; }
 }
+
+
+/* ───────── FoodLoop Community Exchange ───────── */
+.mk-community { position:relative; overflow:hidden; margin: 8px 0 20px; padding: 22px 24px 16px; border:1px solid #dcebdc; border-radius:18px; background:linear-gradient(120deg,#f0f8ef 0%,#f8fbf2 58%,#fff9e7 100%); }
+.mk-community::after { content:""; position:absolute; width:190px; height:190px; right:-54px; top:-92px; border:26px solid rgba(93,157,85,.09); border-radius:50%; pointer-events:none; }
+.mk-community-copy { position:relative; z-index:1; max-width:650px; }
+.mk-eyebrow { display:inline-block; margin-bottom:8px; color:#39804c; font-size:10px; font-weight:800; letter-spacing:1.5px; }
+.mk-community h3 { margin:0 0 7px; color:#174f35; font-size:clamp(19px,2.4vw,25px); letter-spacing:-.7px; }
+.mk-community-copy p { max-width:620px; margin:0; color:#587060; font-size:13px; line-height:1.65; }
+.mk-community-stats { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+.mk-community-stats div { display:flex; align-items:baseline; gap:7px; min-width:120px; padding:9px 13px; border:1px solid rgba(69,125,78,.13); border-radius:11px; background:rgba(255,255,255,.72); }
+.mk-community-stats strong { color:#176b45; font-size:20px; font-weight:800; }
+.mk-community-stats span { color:#64786a; font-size:11px; }
+.mk-community-note { position:relative; z-index:1; margin:13px 0 0; color:#738276; font-size:11px; }
+.mk-community-tabs { margin: 14px 0; }
+.mk-community-tabs .pg-chip { display:flex; align-items:center; gap:8px; }
+.mk-community-tabs .pg-chip span { display:inline-grid; min-width:20px; height:20px; place-items:center; padding:0 5px; border-radius:99px; background:rgba(255,255,255,.22); font-size:11px; }
+@media (max-width:600px) { .mk-community { padding:18px 16px 14px; } .mk-community-stats { gap:7px; } .mk-community-stats div { flex:1 1 28%; min-width:0; flex-direction:column; gap:1px; } }
