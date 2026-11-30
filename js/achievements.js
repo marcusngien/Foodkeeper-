@@ -28,7 +28,7 @@
   const PTS = { 1: 10, 2: 25, 3: 50 };
   const LEVELS = [
     { name: 'Seedling', at: 0 }, { name: 'Sprout', at: 30 }, { name: 'Gardener', at: 80 },
-    { name: 'Cook', at: 160 }, { name: 'Chef', at: 280 }, { name: 'Harvester', at: 430 }, { name: 'Food Keeper', at: 600 }
+    { name: 'Cook', at: 160 }, { name: 'Chef', at: 280 }, { name: 'Harvester', at: 430 }, { name: 'FoodLoop', at: 600 }
   ];
   const levelOf = pts => {
     let i = 0; LEVELS.forEach((l, k) => { if (pts >= l.at) i = k; });
@@ -104,11 +104,11 @@
     D('curious-mind',   'learn',   1, 'Curious Mind',      'Finish the food waste quiz with at least one right answer.', 1, 'right answer', m => m.quizBest, 'question',  'quiz'),
     D('sharp-mind',     'learn',   2, 'Sharp Mind',        'Score 80% or more in the quiz.',                         80,  '%',             m => m.quizPct,   'bulb',      'quiz'),
     D('perfect-score',  'learn',   3, 'Perfect Score',     'Answer every quiz question correctly.',                  100, '%',             m => m.quizPct,   'target',    'quiz'),
-    D('explorer',       'learn',   2, 'Explorer',          'Visit 8 different pages in Food Keeper.',                8,   'page',          m => m.visited,   'compass',   null),
+    D('explorer',       'learn',   2, 'Explorer',          'Visit 8 different pages in FoodLoop.',                8,   'page',          m => m.visited,   'compass',   null),
 
-    D('regular',        'habit',   1, 'Regular',           'Open Food Keeper on 3 different days.',                  3,   'day',           m => m.daysTotal, 'dots',      null),
-    D('week-warrior',   'habit',   2, 'Week Warrior',      'Use Food Keeper 7 days in a row.',                       7,   'day in a row',  m => m.bestDays,  'flame',     null),
-    D('dedicated',      'habit',   3, 'Dedicated Keeper',  'Use Food Keeper on 30 different days.',                  30,  'day',           m => m.daysTotal, 'hive',      null)
+    D('regular',        'habit',   1, 'Regular',           'Open FoodLoop on 3 different days.',                  3,   'day',           m => m.daysTotal, 'dots',      null),
+    D('week-warrior',   'habit',   2, 'Week Warrior',      'Use FoodLoop 7 days in a row.',                       7,   'day in a row',  m => m.bestDays,  'flame',     null),
+    D('dedicated',      'habit',   3, 'Dedicated Keeper',  'Use FoodLoop on 30 different days.',                  30,  'day',           m => m.daysTotal, 'hive',      null)
   ];
   const BY_ID = Object.fromEntries(DEFS.map(d => [d.id, d]));
   const ALL_PTS = DEFS.reduce((s, d) => s + PTS[d.tier], 0);
@@ -384,7 +384,7 @@
     $('ach-side').innerHTML =
       card(`Level ${lv.n} · ${lv.name}`, `<div class="pg-kpi-num">${pts}<small class="ach-of"> / ${ALL_PTS} pts</small></div>
         <div class="pg-row"><div class="pg-row-top"><span>${lv.next ? 'Next: ' + lv.next.name : 'Top level reached'}</span><b>${lv.next ? lv.toNext + ' pts to go' : 'Well done'}</b></div><div class="pg-bar big ach-lvbar"><i style="width:${lv.pct}%"></i></div></div>`, 'tint-yellow') +
-      card('Next up', next.length ? `<ul class="ach-list">${next.map(mini).join('')}</ul>` : '<p class="pg-muted">Every badge is earned. You are a true Food Keeper.</p>') +
+      card('Next up', next.length ? `<ul class="ach-list">${next.map(mini).join('')}</ul>` : '<p class="pg-muted">Every badge is earned. You are a true FoodLoop.</p>') +
       card('Recently earned', recent.length ? `<ul class="ach-list">${recent.map(mini).join('')}</ul>` : '<p class="pg-muted">Nothing yet. Add an ingredient to earn your first badge.</p>', 'tint-green') +
       card('Badge tiers', `<div class="ach-tiers">${[1, 2, 3].map(tierDemo).join('')}</div><p class="pg-muted">Rarer badges are worth more points. Points raise your level.</p>`);
 
