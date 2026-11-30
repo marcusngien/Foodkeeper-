@@ -1,4 +1,4 @@
-/* ═══ Food Keeper — Achievements ═══ 放在 business.css 之后加载。只加新样式，不改旧文件。 */
+/* ═══ FoodLoop — Achievements ═══ 放在 business.css 之后加载。只加新样式，不改旧文件。 */
 
 /* ───────── 徽章（SVG 几何线条 + 渐变 + 动画）───────── */
 .ab { display: block; width: 100%; height: auto; overflow: visible; }
@@ -236,7 +236,7 @@
 }
 
 
-/* ═══ Food Keeper — Extra Animations ═══ 放在 achievements.css 之后加载（最后一个 css）。只加新样式，不改旧文件。
+/* ═══ FoodLoop — Extra Animations ═══ 放在 achievements.css 之后加载（最后一个 css）。只加新样式，不改旧文件。
    规则：进场动画只在「切换页面」时播放（JS 给页面加 .fk-enter，1.5 秒后移除），
    所以搜索、实时刷新数据时不会重复闪烁。 */
 
