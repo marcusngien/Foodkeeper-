@@ -32,7 +32,8 @@ const IC = {
   folder: '<path d="M3 6.5V19h18V8.5H11L9 6H3z"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
   swap: '<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>',
-  chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+  chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>' ,
+  impact: '<path d="M12 21V11"/><path d="M12 13C6 13 4 9 4 5c5 0 8 2 8 8zM12 16c0-5 3-8 8-8 0 5-3 8-8 8z"/>' ,
   trendDown: '<path d="M3 7l6 6 4-4 8 8"/><path d="M21 12v5h-5"/>',
   // 主题 / 提示
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
