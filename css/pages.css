@@ -1,4 +1,4 @@
-/* ═══ Food Keeper — sub-page redesign ═══ 放在 home.css 之后加载。只加新样式，不改旧文件。 */
+/* ═══ FoodLoop — sub-page redesign ═══ 放在 home.css 之后加载。只加新样式，不改旧文件。 */
 
 /* ── 通用：每个页面 = 顶部横幅 + 数据条 + 主内容 + 右侧栏 ── */
 .pg-view { display: flex; flex-direction: column; gap: 22px; }
