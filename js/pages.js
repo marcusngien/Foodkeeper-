@@ -592,7 +592,7 @@
 
   const R = [
     { k: 'Refuse', s: 'Say no to extras', i: 'refuse', c: 'c-r', h: 'Say no to what you do not need', p: 'Skip impulse buys and promo bundles that lead to overbuying. Look in your pantry before you shop.', tip: 'Never shop when hungry. You will buy more than you need.', go: ['shopping', 'Open shopping list'] },
-    { k: 'Reduce', s: 'Buy and cook less', i: 'reduce', c: 'c-y', h: 'Buy less, waste less', p: 'Buy only what you will eat, cook smaller portions, watch expiry dates and plan your meals for the week.', tip: 'A shopping list stops over-buying. Food Keeper has one built in.', go: ['shopping', 'Plan a shopping list'] },
+    { k: 'Reduce', s: 'Buy and cook less', i: 'reduce', c: 'c-y', h: 'Buy less, waste less', p: 'Buy only what you will eat, cook smaller portions, watch expiry dates and plan your meals for the week.', tip: 'A shopping list stops over-buying. FoodLoop has one built in.', go: ['shopping', 'Plan a shopping list'] },
     { k: 'Recycle', s: 'Give scraps a new life', i: 'recycle', c: 'c-g', h: 'Give scraps a second life', p: 'Compost food scraps, reuse packaging, and turn peels and bones into stock instead of binning them.', tip: 'Composting scraps cuts the methane that landfills produce.', go: ['recipes', 'Get a zero-waste menu'] },
     { k: 'Repair', s: 'Make food last', i: 'repair', c: 'c-b', h: 'Make food last longer', p: 'Store food properly, freeze it, pickle it or ferment it. Wilted vegetables often revive in cold water.', tip: 'Move items that expire soon to the front of the fridge.', go: ['pantry', 'Check my pantry'] },
     { k: 'Reconsider', s: 'Pause before you buy', i: 'think', c: 'c-n', h: 'Think before you act', p: 'Is that second pack really needed? Is the deal worth it if half of it gets thrown away?', tip: 'Ask yourself: will I actually eat this before it expires?', go: ['waste', 'Review my waste log'] }
@@ -641,7 +641,7 @@
     </section>
 
     <section class="aw-sec">
-      <div class="aw-head"><h3>The 5R framework</h3><p>Pick one to see what it means and where to do it in Food Keeper.</p></div>
+      <div class="aw-head"><h3>The 5R framework</h3><p>Pick one to see what it means and where to do it in FoodLoop.</p></div>
       <div class="aw-r5">
         <div class="aw-r5-list" role="group" aria-label="5R steps">
           ${R.map((x, i) => `<button class="aw-r5-item ${x.c} ${i === ri ? 'on' : ''}" onclick="pgR(${i})" aria-pressed="${i === ri}">${tile(x.i, x.c, 20)}<span><b>${x.k}</b><small>${x.s}</small></span></button>`).join('')}
