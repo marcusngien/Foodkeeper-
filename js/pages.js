@@ -1,679 +1,687 @@
-// pages.js — 放在 home.js 后面加载。不改 app.js / home.js：
-// 给每个页面加上「横幅 + 数据条 + 右侧栏」，并包装现有的 render 函数让数据实时更新。
+// purchases.js — 放在 pages.js 后面加载（app.js → home.js → pages.js → purchases.js）
+// Purchase History、Monthly Spending、收据扫描的「检查并确认」流程，以及 Purchases ↔ Pantry 的双向连接：
+//   · 每一件加入 pantry 的食物都带 purchaseId + purchaseItemId（来源购买记录）
+//   · Purchases 页面每一行显示它现在的状态：未加入 / In pantry / Wasted / Used up，并能一键加入 pantry
+//   · Pantry 卡片显示「🧾 店名 · 日期」，点一下跳到那张购买记录
+//   · 浪费记录带着来源链接，Spending 页面对比「花了多少 vs 浪费多少」
+// app.js 只改了两处：addWasteEntry（带来源链接）和 foodCardHTML（显示来源标签）。
 (function () {
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const fmtRM = n => 'RM ' + (Number(n) || 0).toFixed(2);
-  const kpi = (v, l) => `<div class="pg-kpi"><span class="pg-kpi-num">${v}</span><span class="pg-kpi-lbl">${l}</span></div>`;
-  const card = (title, body, tint = '') => `<section class="pg-card ${tint}"><h4>${title}</h4>${body}</section>`;
-  const sum = arr => arr.reduce((s, w) => s + (Number(w.price) || 0), 0);
-
-  const TIPS = [
-    'Put older items at the front of the shelf so you reach for them first.',
-    'Freeze meat and bread the day you buy them if you will not use them this week.',
-    'Check the pantry before you shop. It is the cheapest way to avoid doubles.',
-    'Wilted vegetables still make great soup or stir fry.',
-    'Store bananas, apples and tomatoes away from leafy greens.',
-    'Cook smaller portions first. You can always add more.',
-    'Use vegetable peels and bones to make stock instead of binning them.'
-  ];
-
-  // ── 每页的小插画（线条风，颜色跟着主题）──
-  const art = inner => `<svg viewBox="0 0 160 110" fill="none" stroke="var(--tone)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
-  const ART = {
-    pantry: art('<path d="M14 98h132"/><rect x="24" y="30" width="30" height="68" rx="6"/><path d="M24 52h30"/><rect x="64" y="46" width="26" height="52" rx="6"/><path d="M70 36h14M72 36v10M82 36v10"/><path d="M104 98c-4-26 4-50 34-62-2 30-12 52-34 62z"/><path d="M104 98c8-18 16-30 28-42"/>'),
-    shopping: art('<path d="M16 22h16l12 50h66l12-38H38"/><circle cx="56" cy="90" r="6"/><circle cx="106" cy="90" r="6"/><path d="M62 50h40" stroke="#F4D84A" stroke-width="4"/>'),
-    waste: art('<path d="M120 55a40 40 0 0 1-70 26M40 55a40 40 0 0 1 70-26"/><path d="M112 14v18H94M48 96V78h18"/><path d="M70 62c0-10 7-16 18-16 0 10-6 16-18 16z" stroke="#F4D84A"/>'),
-    recipes: art('<path d="M30 56h100v8c0 22-14 34-50 34S30 86 30 64z"/><path d="M22 56h116"/><path d="M62 40c-6-8 6-12 0-22M82 40c-6-8 6-12 0-22M102 40c-6-8 6-12 0-22" stroke="#4C91D8"/>'),
-    receipt: art('<path d="M40 12h80v86l-10-7-10 7-10-7-10 7-10-7-10 7-10-7-10 7z"/><path d="M56 36h48M56 52h48M56 68h28"/><path d="M96 68h8" stroke="#F4D84A" stroke-width="4"/>'),
-    leaderboard: art('<path d="M20 98h120"/><rect x="28" y="62" width="28" height="36" rx="3"/><rect x="66" y="30" width="28" height="68" rx="3"/><rect x="104" y="50" width="28" height="48" rx="3"/><path d="M80 12l4 8 9 1-6 6 2 9-9-5-9 5 2-9-6-6 9-1z" stroke="#F4D84A"/>'),
-    quiz: art('<circle cx="80" cy="56" r="40"/><path d="M66 46a14 14 0 1 1 20 12c-4 3-6 6-6 10"/><path d="M80 82v.5" stroke-width="4"/><path d="M128 18l6 10M140 30l10-2" stroke="#F4D84A" stroke-width="3.4"/>')
-  };
-
-  const heroHTML = ({ tone, title, text, actions = '', art: a }) => `
-    <header class="pg-hero tone-${tone}">
-      <div><h2>${title}</h2><p>${text}</p>${actions ? `<div class="pg-actions">${actions}</div>` : ''}</div>
-      <div class="pg-art" aria-hidden="true">${a}</div>
-    </header>`;
-
-  // 把页面原有的内容整体搬进 .pg-main，再前面加横幅/数据条，后面加右侧栏。ID 和 onclick 都不会丢。
-  function build(id, { hero, strip, side }) {
-    const view = $('view-' + id);
-    if (!view || view.dataset.pg) return null;
-    view.dataset.pg = '1';
-    view.classList.add('pg-view', 'pg-' + id);
-    const main = document.createElement('div');
-    main.className = 'pg-main';
-    Array.from(view.children).forEach(k => main.appendChild(k));
-    const body = document.createElement('div');
-    body.className = 'pg-body' + (side ? '' : ' no-side');
-    body.appendChild(main);
-    if (side) {
-      const a = document.createElement('aside');
-      a.className = 'pg-side';
-      a.id = 'pg-side-' + id;
-      a.innerHTML = side;
-      body.appendChild(a);
-    }
-    view.insertAdjacentHTML('beforeend', hero);
-    if (strip === 'auto') view.insertAdjacentHTML('beforeend', `<section class="pg-strip" id="pg-strip-${id}"></section>`);
-    else if (strip) view.insertAdjacentHTML('beforeend', strip);
-    view.appendChild(body);
-    return { view, main, body };
-  }
-
-  // ═════════ 初始化各页面骨架 ═════════
-  function init() {
-    // Pantry
-    const p = build('pantry', {
-      hero: heroHTML({
-        tone: 'green', art: ART.pantry,
-        title: 'Your kitchen, at a glance.',
-        text: 'Everything in your fridge, freezer and pantry, sorted so the first thing to expire is the first thing you see.',
-        actions: `<button class="pg-btn solid" onclick="openModal()">Add ingredient</button><button class="pg-btn line" onclick="toggleBulkMode()">Select several</button>`
-      }),
-      side: '<div id="pg-pantry-side-inner" style="display:contents"></div>'
-    });
-    if (p) {
-      const stats = document.querySelector('.stats');
-      if (stats) p.view.insertBefore(stats, p.body);
-      const tb = p.main.querySelector('.toolbar');
-      if (tb) tb.insertAdjacentHTML('afterend', '<div class="pg-chips" id="pantry-chips"></div>');
-    }
-
-    // Shopping
-    build('shopping', {
-      hero: heroHTML({
-        tone: 'blue', art: ART.shopping,
-        title: 'Shop with a plan.',
-        text: 'Write it down once, tick it off in the shop, and skip the things already sitting in your fridge.'
-      }),
-      strip: 'auto',
-      side: '<div id="pg-shop-side-inner" style="display:contents"></div>'
-    });
-
-    // Waste
-    build('waste', {
-      hero: heroHTML({
-        tone: 'yellow', art: ART.waste,
-        title: 'See what you throw away.',
-        text: 'Every item you log shows where money leaks out of your kitchen. Spot the pattern, then fix it.'
-      }),
-      strip: 'auto',
-      side: '<div id="pg-waste-side-inner" style="display:contents"></div>'
-    });
-
-    // Recipes
-    const r = build('recipes', {
-      hero: heroHTML({
-        tone: 'blue', art: ART.recipes,
-        title: 'Cook what is about to expire.',
-        text: 'The AI chef builds a menu from the ingredients that need using up first, so nothing goes in the bin.',
-        actions: `<button class="pg-btn blue" onclick="generateAICustomMenu()">Generate menu</button>`
-      }),
-      strip: 'auto',
-      side: '<div id="pg-recipes-side-inner" style="display:contents"></div>'
-    });
-    if (r) {
-      const btn = r.main.querySelector('button.btn-primary');
-      if (btn) btn.insertAdjacentHTML('beforebegin', '<div class="pg-chips" id="recipe-styles"></div>');
-    }
-
-    // Receipt
-    const rc = build('receipt', {
-      hero: heroHTML({
-        tone: 'green', art: ART.receipt,
-        title: 'Turn a receipt into a stocked pantry.',
-        text: 'Snap your grocery receipt. The AI picks out the food, estimates how long it lasts and totals the cost.'
-      }),
-      strip: `<section class="pg-steps">
-        <div class="pg-step"><i>1</i><div><b>Upload</b><small>A clear photo of the receipt</small></div></div>
-        <div class="pg-step"><i>2</i><div><b>Review</b><small>Check the items and prices</small></div></div>
-        <div class="pg-step"><i>3</i><div><b>Add</b><small>Send them all to your pantry</small></div></div>
-      </section>`,
-      side: `
-        ${card('For a good scan', `<ul class="pg-mini"><li><span class="pg-emo">${ic('bulb')}</span><span class="pg-grow">Shoot in bright, even light</span></li><li><span class="pg-emo">${ic('file')}</span><span class="pg-grow">Flatten the paper and keep the whole receipt in frame</span></li><li><span class="pg-emo">${ic('search')}</span><span class="pg-grow">Make sure the text is sharp, not blurry</span></li></ul>`, 'tint-green')}
-        ${card('What gets added', `<p class="pg-muted">Only food items. Tax, service charge and non-food lines are skipped. You can read the table before anything is saved to your pantry.</p>`)}`
-    });
-    if (rc) {
-      const cardEl = rc.main.querySelector('.receipt-card'), input = $('receipt-file');
-      if (cardEl && input) {
-        ['dragenter', 'dragover'].forEach(ev => cardEl.addEventListener(ev, e => { e.preventDefault(); cardEl.classList.add('drag'); }));
-        ['dragleave', 'drop'].forEach(ev => cardEl.addEventListener(ev, e => { e.preventDefault(); cardEl.classList.remove('drag'); }));
-        cardEl.addEventListener('drop', e => {
-          const f = e.dataTransfer && e.dataTransfer.files[0];
-          if (!f || !f.type.startsWith('image/')) { toast('Please drop an image file.'); return; }
-          input.files = e.dataTransfer.files;
-          previewReceipt({ target: input });
-        });
-      }
-    }
-
-    // Leaderboard
-    build('leaderboard', {
-      hero: heroHTML({
-        tone: 'yellow', art: ART.leaderboard,
-        title: 'Beat your worst week.',
-        text: 'Your weeks ranked by the value of food wasted. Lower is better, and a clean week is a win.'
-      }),
-      strip: 'auto',
-      side: '<div id="pg-lb-side-inner" style="display:contents"></div>'
-    });
-
-    // Quiz
-    build('quiz', {
-      hero: heroHTML({
-        tone: 'green', art: ART.quiz,
-        title: 'How much do you know about food waste?',
-        text: `${QUIZ_QUESTIONS.length} quick questions on the 5R framework, storage and climate. See if you can beat your best.`
-      }),
-      strip: 'auto',
-      side: `
-        ${card('The 5R cheat sheet', `<ul class="pg-5r">
-          <li><b>Refuse</b><span>Say no to food you do not need</span></li>
-          <li><b>Reduce</b><span>Buy and cook only what you will eat</span></li>
-          <li><b>Recycle</b><span>Compost scraps, reuse packaging</span></li>
-          <li><b>Repair</b><span>Store food well so it lasts longer</span></li>
-          <li><b>Reconsider</b><span>Pause before every purchase</span></li>
-        </ul>`, 'tint-yellow')}
-        ${card('Did you know?', `<p class="pg-tip" id="qz-fact"></p>`)}`
-    });
-  }
-
-  // ═════════ Pantry ═════════
-  function refreshPantry() {
-    const box = $('pg-pantry-side-inner');
-    if (!box) return;
-    const useFirst = [...foods].filter(f => f.expiry).sort((a, b) => new Date(a.expiry) - new Date(b.expiry)).slice(0, 4);
-    const locs = ['fridge', 'freezer', 'pantry'];
-    const totalN = foods.length || 1;
-    const value = sum(foods);
-    const cats = {};
-    foods.forEach(f => { const k = f.category || 'other'; cats[k] = (cats[k] || 0) + 1; });
-
-    box.innerHTML =
-      card('Use these first', useFirst.length
-        ? `<ul class="pg-mini">${useFirst.map(f => { const b = badgeInfo(daysLeft(f.expiry)); return `<li><span class="pg-emo">${esc(f.emoji || '🍽️')}</span><span class="pg-grow">${esc(f.name)}</span><span class="badge ${b.cls}">${b.text}</span></li>`; }).join('')}</ul>`
-        : '<p class="pg-muted">Nothing stored yet. Add your first ingredient and it shows up here.</p>', 'tint-yellow') +
-      card('Where it is stored', locs.map(l => {
-        const n = foods.filter(f => f.location === l).length;
-        return `<div class="pg-loc-row"><span>${LOC_ICON[l]}</span><span>${LOC_LABEL[l]}</span><b>${n}</b><div class="pg-bar"><i style="width:${Math.round(n / totalN * 100)}%"></i></div></div>`;
-      }).join('')) +
-      card('Stock value', `<div class="pg-kpi-num">${fmtRM(value)}</div><p class="pg-muted">Total price of what is in your kitchen right now.</p>` +
-        (Object.keys(cats).length ? `<div class="pg-cats">${Object.entries(cats).map(([k, n]) => `<span class="pg-tag">${catIc(k)} ${CAT_LABEL[k] || k} ${n}</span>`).join('')}</div>` : '')) +
-      card('Tip of the day', `<p class="pg-tip">${TIPS[new Date().getDate() % TIPS.length]}</p>`, 'tint-green');
-    refreshChips();
-  }
-
-  function refreshChips() {
-    const box = $('pantry-chips');
-    if (!box) return;
-    const opts = [['all', 'All'], ['fridge', 'Fridge'], ['freezer', 'Freezer'], ['pantry', 'Pantry']];
-    box.innerHTML = opts.map(([k, l]) => {
-      const n = k === 'all' ? foods.length : foods.filter(f => f.location === k).length;
-      return `<button class="pg-chip ${filter === k ? 'on' : ''}" onclick="pgLoc('${k}')">${k === 'all' ? '' : LOC_ICON[k] + ' '}${l} <b>${n}</b></button>`;
-    }).join('');
-  }
-  window.pgLoc = k => { handleLocationFilter(k); const s = $('loc-filter'); if (s) s.value = k; refreshChips(); };
-
-  // ═════════ Shopping ═════════
-  const STAPLES = ['Eggs', 'Milk', 'Rice', 'Onions', 'Bread', 'Chicken', 'Tomatoes', 'Cooking oil', 'Bananas', 'Spinach'];
-  window.pgAddShop = n => { shopItems.push({ name: n, checked: false }); saveShopItems(); renderShopList(); };
-
-  function refreshShop() {
-    const strip = $('pg-strip-shopping'), box = $('pg-shop-side-inner');
-    if (!strip || !box) return;
-    const done = shopItems.filter(x => x.checked).length;
-    const left = shopItems.length - done;
-    const pct = shopItems.length ? Math.round(done / shopItems.length * 100) : 0;
-    strip.innerHTML = kpi(left, 'Still to buy') + kpi(done, 'In the basket') +
-      `<div class="pg-kpi wide"><span class="pg-kpi-lbl">Basket progress: ${pct}%</span><div class="pg-bar big"><i style="width:${pct}%"></i></div></div>`;
-
-    const have = shopItems.filter(x => !x.checked)
-      .map(x => ({ x, f: foods.find(f => (f.name || '').trim().toLowerCase() === x.name.trim().toLowerCase()) }))
-      .filter(o => o.f);
-    const has = n => shopItems.some(x => x.name.trim().toLowerCase() === n.toLowerCase());
-    const wasted = {};
-    wasteLog.forEach(w => { const k = (w.name || '').trim(); if (k) wasted[k] = (wasted[k] || 0) + 1; });
-    const topWasted = Object.entries(wasted).sort((a, b) => b[1] - a[1]).slice(0, 3);
-
-    box.innerHTML =
-      card('Already in your pantry', have.length
-        ? have.map(o => `<div class="pg-have">${esc(o.x.name)}: you have ${esc(o.f.qty || 'some')} with ${Math.max(daysLeft(o.f.expiry), 0)} days left.</div>`).join('')
-        : '<p class="pg-muted">Nothing on your list is already in stock. Good.</p>', have.length ? 'tint-yellow' : '') +
-      card('Quick add', `<div class="pg-chips">${STAPLES.filter(s => !has(s)).map(s => `<button class="pg-chip" onclick="pgAddShop('${s}')">+ ${s}</button>`).join('') || '<span class="pg-muted">All staples are on your list.</span>'}</div>`) +
-      card('Buy a bit less of', topWasted.length
-        ? `<ul class="pg-mini">${topWasted.map(([n, c]) => `<li><span class="pg-grow">${esc(n)}</span><small>wasted ${c}x</small></li>`).join('')}</ul>`
-        : '<p class="pg-muted">No waste logged yet, so nothing to cut back on.</p>', 'tint-blue');
-  }
-
-  // ═════════ Waste ═════════
-  function refreshWaste() {
-    const strip = $('pg-strip-waste'), box = $('pg-waste-side-inner'), list = $('waste-list-container');
-    if (!strip || !box || !list) return;
-    const mk = today().slice(0, 7);
-    const month = wasteLog.filter(w => w.date && w.date.startsWith(mk));
-    const names = {};
-    wasteLog.forEach(w => { const k = (w.name || '').trim(); if (!k) return; names[k] = names[k] || { n: k, c: 0, rm: 0, emoji: w.emoji }; names[k].c++; names[k].rm += Number(w.price) || 0; });
-    const top = Object.values(names).sort((a, b) => b.c - a.c || b.rm - a.rm);
-
-    strip.innerHTML = kpi(fmtRM(sum(month)), 'Wasted this month') + kpi(month.length, 'Items this month') +
-      kpi(fmtRM(sum(wasteLog)), 'Total value wasted') + kpi(top[0] ? esc(top[0].n) : '–', 'Most wasted item');
-
-    // 按月份分组的列表
-    if (wasteLog.length) {
-      const groups = {};
-      wasteLog.forEach(w => { const k = (w.date || '').slice(0, 7) || 'unknown'; (groups[k] = groups[k] || []).push(w); });
-      list.innerHTML = Object.keys(groups).sort().reverse().map(k => {
-        const items = groups[k];
-        const label = k === 'unknown' ? 'No date' : new Date(k + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-        return `<div class="pg-month-h"><h3>${label}<small>${items.length} item${items.length > 1 ? 's' : ''}</small></h3><span>${fmtRM(sum(items))}</span></div>` +
-          items.map(w => `<div class="waste-item"><span class="waste-emoji">${esc(w.emoji || '🍽️')}</span><span class="waste-name">${esc(w.name)}</span>${w.price ? `<span class="waste-price">${fmtRM(w.price)}</span>` : ''}<span class="waste-item-date">${w.date ? fmtDateFull(w.date) : ''}</span></div>`).join('');
-      }).join('');
-    }
-
-    // 近 6 个月柱状图
-    const now = new Date(), cols = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-      cols.push({ key, label: d.toLocaleDateString('en-GB', { month: 'short' }), rm: sum(wasteLog.filter(w => w.date && w.date.startsWith(key))), now: i === 0 });
-    }
-    const max = Math.max(...cols.map(c => c.rm), 1);
-
-    box.innerHTML =
-      card('Last 6 months', `<div class="pg-cols">${cols.map(c => `<div class="pg-col ${c.now ? 'now' : ''}">${c.rm ? `<b>${Math.round(c.rm)}</b>` : ''}<i style="height:${c.rm ? Math.max(c.rm / max * 100, 4) : 2}%"></i>${c.label}</div>`).join('')}</div><p class="pg-muted">Value of food wasted per month, in RM.</p>`) +
-      card('Most wasted foods', top.length
-        ? `<ul class="pg-mini">${top.slice(0, 5).map(t => `<li><span class="pg-emo">${esc(t.emoji || '🍽️')}</span><span class="pg-grow">${esc(t.n)}<br><small>${t.c}x logged</small></span><b>${fmtRM(t.rm)}</b></li>`).join('')}</ul>`
-        : '<p class="pg-muted">Nothing logged. Keep it up.</p>', 'tint-yellow') +
-      card('Waste less next month', '<p class="pg-muted">Most waste comes from buying too much and forgetting what is at the back of the fridge.</p><button class="pg-btn line" onclick="switchView(\'awareness\')">Read the 5R guide</button>', 'tint-green');
-  }
-
-  // ═════════ Recipes ═════════
-  const STYLES = [
-    { l: 'Surprise me', p: '' },
-    { l: 'Malaysian', p: 'Prefer Malaysian home-style dishes.' },
-    { l: ic('clock') + ' Under 20 min', p: 'Each recipe must take 20 minutes or less.' },
-    { l: ic('leaf') + ' Light and healthy', p: 'Keep the dishes light and healthy.' },
-    { l: ic('user') + ' Kid-friendly', p: 'Make the dishes mild and kid-friendly.' }
-  ];
-  let styleIdx = 0;
-  window.pgStyle = i => { styleIdx = i; refreshStyles(); };
-  function refreshStyles() {
-    const box = $('recipe-styles');
-    if (box) box.innerHTML = STYLES.map((s, i) => `<button class="pg-chip blue ${i === styleIdx ? 'on' : ''}" onclick="pgStyle(${i})">${s.l}</button>`).join('');
-  }
-  // 把「风格」附加到 AI 提示词里（只影响食谱请求，不影响收据扫描）
-  try {
-    if (window.puter && puter.ai && !puter.ai.__fkPatched) {
-      const orig = puter.ai.chat.bind(puter.ai);
-      puter.ai.chat = function (prompt, ...rest) {
-        const extra = STYLES[styleIdx].p;
-        if (typeof prompt === 'string' && extra && prompt.includes('zero-waste menu')) prompt += '\nExtra preference: ' + extra;
-        return orig(prompt, ...rest);
-      };
-      puter.ai.__fkPatched = true;
-    }
-  } catch (e) { console.warn('Recipe style patch skipped', e); }
-
-  function refreshRecipes() {
-    const strip = $('pg-strip-recipes'), box = $('pg-recipes-side-inner');
-    if (!strip || !box) return;
-    const soon = foods.filter(f => f.expiry && daysLeft(f.expiry) <= 7);
-    const pool = (soon.length ? soon : foods).slice().sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
-    strip.innerHTML = kpi(soon.length, 'Expiring in 7 days') + kpi(foods.length, 'Ingredients in pantry') +
-      kpi(foods.filter(f => daysLeft(f.expiry) < 0).length, 'Already expired');
-    box.innerHTML =
-      card(soon.length ? 'On the menu first' : 'Your ingredients',
-        pool.length
-          ? `<ul class="pg-mini">${pool.slice(0, 8).map(f => `<li><span class="pg-emo">${esc(f.emoji || '🍽️')}</span><span class="pg-grow">${esc(f.name)}${f.qty ? `<br><small>${esc(f.qty)}</small>` : ''}</span><small>${LOC_LABEL[f.location] || ''}</small></li>`).join('')}</ul>${pool.length > 8 ? `<p class="pg-muted">and ${pool.length - 8} more</p>` : ''}`
-          : '<p class="pg-muted">Add a few ingredients in the pantry first. The AI plans around what you have.</p>', 'tint-blue') +
-      card('Zero-waste kitchen habits', `<ul class="pg-mini">
-        <li><span class="pg-emo">${ic('bowl')}</span><span class="pg-grow">Soft vegetables become soup</span></li>
-        <li><span class="pg-emo">${ic('bowl')}</span><span class="pg-grow">Day-old rice makes the best fried rice</span></li>
-        <li><span class="pg-emo">${ic('snowflake')}</span><span class="pg-grow">Freeze leftovers within two days</span></li></ul>`);
-  }
-
-  // ═════════ Leaderboard：周日期 + 日历 ═════════
-  const p2 = n => String(n).padStart(2, '0');
+  const RM = n => 'RM ' + (Number(n) || 0).toFixed(2);
+  const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+  const r2 = n => Math.round(n * 100) / 100;
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const parseYMD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-  const dKey = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
-  const sMon = d => d.toLocaleDateString('en-GB', { month: 'short' });
-  // ISO 第 n 周（周一开始，和 getWeekNumber 一致）的日期范围，例如 "16–22 Nov" / "30 Nov – 6 Dec"
-  window.weekRange = function (year, n) {
-    const j4 = new Date(year, 0, 4), mon = new Date(year, 0, 4 - ((j4.getDay() + 6) % 7) + (n - 1) * 7), sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
-    return mon.getMonth() === sun.getMonth() ? `${mon.getDate()}–${sun.getDate()} ${sMon(sun)}` : `${mon.getDate()} ${sMon(mon)} – ${sun.getDate()} ${sMon(sun)}`;
-  };
-  const weekRange = window.weekRange;
-
-  let calY = null, calM = null, calSel = null;      // 日历正在显示的年月 / 选中的日期
-  window.lbCal = function (delta) {
-    const now = new Date();
-    if (delta === 0) { calY = now.getFullYear(); calM = now.getMonth(); calSel = dKey(now); }
-    else { const d = new Date(calY, calM + delta, 1); calY = d.getFullYear(); calM = d.getMonth(); calSel = null; }
-    renderLeaderboard();
-  };
-  window.lbPick = function (k) { calSel = calSel === k ? null : k; renderLeaderboard(); };
-
-  function calendarCard() {
-    const now = new Date(), todayK = dKey(now);
-    if (calY === null) { calY = now.getFullYear(); calM = now.getMonth(); calSel = todayK; }
-    const byDay = {};
-    wasteLog.forEach(w => { if (!w.date) return; (byDay[w.date] = byDay[w.date] || []).push(w); });
-    const dayTotal = k => sum(byDay[k] || []);
-
-    const first = new Date(calY, calM, 1), lead = (first.getDay() + 6) % 7, nDays = new Date(calY, calM + 1, 0).getDate();
-    const rows = Math.ceil((lead + nDays) / 7);
-    let monthMax = 0, monthSum = 0, monthN = 0;
-    for (let d = 1; d <= nDays; d++) { const k = calY + '-' + p2(calM + 1) + '-' + p2(d), t = dayTotal(k); monthMax = Math.max(monthMax, t); monthSum += t; monthN += (byDay[k] || []).length; }
-
-    let grid = '<span class="cal-h">Wk</span>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span class="cal-h">${d}</span>`).join('');
-    for (let r = 0; r < rows; r++) {
-      const mon = new Date(calY, calM, 1 - lead + r * 7);
-      let wk = 0, cells = '';
-      for (let c = 0; c < 7; c++) {
-        const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + c), k = dKey(d), t = dayTotal(k), inM = d.getMonth() === calM, fut = k > todayK;
-        wk += t;
-        let lv = '';
-        if (t > 0) { const x = t / (monthMax || t); lv = !inM ? 'l2' : x <= .25 ? 'l1' : x <= .5 ? 'l2' : x <= .75 ? 'l3' : 'l4'; }
-        const tip = `${d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}${t ? ': ' + fmtRM(t) : fut ? '' : ': nothing wasted'}`;
-        cells += `<button type="button" class="cal-day ${lv} ${inM ? '' : 'out'} ${k === todayK ? 'today' : ''} ${k === calSel ? 'sel' : ''}" ${fut ? 'disabled' : ''} onclick="lbPick('${k}')" title="${tip}" aria-label="${tip}"><span class="cal-n">${d.getDate()}</span>${t ? `<small>${Math.round(t)}</small>` : ''}</button>`;
-      }
-      grid += `<span class="cal-wk"><b>W${getWeekNumber(mon)}</b></span>` + cells;
-    }
-
-    let detail = '<p class="pg-muted cal-detail">Tap a day to see what was wasted.</p>';
-    if (calSel) {
-      const items = byDay[calSel] || [], lbl = parseYMD(calSel).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-      detail = `<div class="cal-detail"><div class="cal-detail-h"><b>${lbl}</b><span>${items.length ? fmtRM(sum(items)) : ''}</span></div>` + (items.length
-        ? items.map(w => `<div class="waste-item"><span class="waste-emoji">${esc(w.emoji || '🍽️')}</span><span class="waste-name">${esc(w.name)}</span>${w.price ? `<span class="waste-price">${fmtRM(w.price)}</span>` : ''}</div>`).join('')
-        : '<p class="pg-muted">Nothing wasted on this day. ' + ic('sprout') + '</p>') + '</div>';
-    }
-    const atNow = calY === now.getFullYear() && calM === now.getMonth();
-    const title = new Date(calY, calM, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-    return card('Waste calendar', `<div class="cal-head"><button type="button" class="ghost-btn" onclick="lbCal(-1)" aria-label="Previous month">‹</button><b>${title}</b><button type="button" class="ghost-btn" onclick="lbCal(1)" aria-label="Next month" ${atNow ? 'disabled' : ''}>›</button><button type="button" class="ghost-btn" onclick="lbCal(0)">Today</button></div>
-      <div class="cal-grid">${grid}</div>
-      <p class="pg-muted cal-sum">${monthN ? `${fmtRM(monthSum)} wasted across ${monthN} item${monthN === 1 ? '' : 's'} in ${title}.` : `Nothing wasted in ${title}.`} The number on a day is RM wasted that day.</p>
-      ${detail}`);
-  }
-
-  // ═════════ Leaderboard（整页重写）═════════
-  window.renderLeaderboard = function () {
-    if (!currentUser) return;
-    const c = $('leaderboard-container'), strip = $('pg-strip-leaderboard'), box = $('pg-lb-side-inner');
-    if (!c || !strip || !box) return;
-
-    const now = new Date(), year = now.getFullYear();
-    let cw = getWeekNumber(now);
-    if (now.getMonth() === 0 && cw > 50) cw = 1;
-    if (now.getMonth() === 11 && cw === 1) cw = 52;
-    cw = Math.min(cw, 52);
-
-    const wk = {};
-    wasteLog.forEach(w => {
-      if (!w.date) return;
-      const d = new Date(w.date);
-      if (d.getFullYear() !== year) return;
-      const n = getWeekNumber(d);
-      wk[n] = (wk[n] || 0) + (Number(w.price) || 0);
-    });
-    const ranked = Object.entries(wk).map(([n, a]) => ({ n: +n, a })).sort((x, y) => y.a - x.a).slice(0, 10);
-    const max = ranked[0] ? ranked[0].a : 0;
-    const total = Object.values(wk).reduce((s, v) => s + v, 0);
-    let clean = 0, streak = 0, streakOpen = true;
-    for (let n = cw; n >= 1; n--) {
-      if (!wk[n]) { clean++; if (streakOpen) streak++; } else streakOpen = false;
-    }
-    const thisW = wk[cw] || 0, lastW = wk[cw - 1] || 0;
-
-    strip.innerHTML = kpi(fmtRM(total), `Wasted in ${year}`) + kpi(max ? fmtRM(max) : 'RM 0.00', max ? `Heaviest week (week ${ranked[0].n} · ${weekRange(year, ranked[0].n)})` : 'Heaviest week') +
-      kpi(clean, 'Weeks with no waste') + kpi(streak, 'Current clean streak');
-
-    // 一年 52 周的色块
-    const cells = [];
-    for (let n = 1; n <= 52; n++) {
-      const a = wk[n] || 0;
-      let cls = '';
-      if (n > cw) cls = 'fut';
-      else if (a > 0) { const r = a / max; cls = r <= .25 ? 'l1' : r <= .5 ? 'l2' : r <= .75 ? 'l3' : 'l4'; }
-      cells.push(`<div class="pg-cell ${cls}" title="Week ${n} (${weekRange(year, n)})${n <= cw ? ': ' + fmtRM(a) : ''}"></div>`);
-    }
-    const heat = card(`Your ${year}, week by week`, `<div class="pg-heat">${cells.join('')}</div>
-      <div class="pg-legend">Clean <span class="pg-cell"></span><span class="pg-cell l1"></span><span class="pg-cell l2"></span><span class="pg-cell l3"></span><span class="pg-cell l4"></span> Heavy</div>`);
-
-    const rank = ranked.length
-      ? card('Your 10 heaviest weeks', `<ol class="lb-list2">${ranked.map((r, i) => `<li><span class="lb-n">${i + 1}</span><div><div class="lb-top"><b>Week ${r.n} <small class="lb-range">${weekRange(year, r.n)}</small></b><span>${fmtRM(r.a)}</span></div><div class="pg-bar warn"><i style="width:${Math.round(r.a / max * 100)}%"></i></div></div></li>`).join('')}</ol>`)
-      : `<div class="empty"><div class="empty-icon">${ic('sprout')}</div><p>No waste logged this year. Log items in the Waste Log and your weeks show up here.</p></div>`;
-    c.innerHTML = calendarCard() + heat + rank;
-
-    let delta;
-    if (!thisW && !lastW) delta = '<p class="pg-delta good">Nothing wasted this week or last week. Keep it going.</p>';
-    else if (thisW <= lastW) delta = `<p class="pg-delta good">This week is ${fmtRM(lastW - thisW)} lower than last week.</p>`;
-    else delta = `<p class="pg-delta bad">This week is ${fmtRM(thisW - lastW)} higher than last week.</p>`;
-
-    const badge = (on, ico, txt) => `<div class="pg-badge ${on ? 'on' : ''}"><i>${ico}</i>${txt}</div>`;
-    box.innerHTML =
-      card(`This week <span class="lb-range">${weekRange(year, cw)}</span>`, `<div class="pg-kpi-num">${fmtRM(thisW)}</div>${delta}`, 'tint-yellow') +
-      card('Clean streak', `<div class="pg-flame">${streak}<small>week${streak === 1 ? '' : 's'} in a row</small></div><p class="pg-muted">Weeks in a row with nothing logged as waste.</p>`) +
-      card('Badges', `<div class="pg-badges">${badge(clean >= 1, ic('sprout'), 'First clean week')}${badge(streak >= 4, ic('flame'), '4-week clean streak')}${badge(streak >= 8, ic('medal'), '8-week clean streak')}${badge(thisW === 0 && lastW > 0, ic('heart'), 'Beat last week')}</div>`, 'tint-green');
-  };
-
-  // ═════════ Quiz ═════════
-  const FACTS = [
-    'Methane from rotting food is about 80 times more potent than CO₂ over 20 years.',
-    'Malaysia throws away more than 17,000 tonnes of food every single day.',
-    'A third of all food produced for people is lost or wasted worldwide.',
-    'The average Malaysian household wastes around RM624 of food a year.',
-    'FIFO means first in, first out. Older food goes to the front.'
-  ];
-  let quizStarted = false;
-
-  window.startQuiz = function () {
-    quizStarted = true; quizCurrent = 0; quizScore = 0; quizAnswered = false;
-    renderQuiz();
-  };
-
-  function wrapQuiz() {
-    const _render = window.renderQuiz, _restart = window.restartQuiz;
-    window.renderQuiz = function () {
-      const c = $('quiz-container'), strip = $('pg-strip-quiz');
-      if (!c) return;
-      const best = settings.quizBest || 0, n = QUIZ_QUESTIONS.length;
-      if (strip) strip.innerHTML = kpi(`${best} / ${n}`, 'Your best score') + kpi(n, 'Questions') + kpi('5R', 'Framework covered');
-      const fact = $('qz-fact');
-      if (fact) fact.textContent = FACTS[Math.floor(Math.random() * FACTS.length)];
-      if (!quizStarted && quizCurrent === 0) {
-        c.innerHTML = `<div class="qz-intro">
-          <div class="qz-ring" style="--p:${Math.round(best / n * 100)}"><span>${best}<small>of ${n}</small></span></div>
-          <h3>${best ? 'Can you beat your best?' : 'Ready for your first round?'}</h3>
-          <p>Each question has one right answer. You see it straight after you pick, so you learn as you go.</p>
-          <button class="pg-btn solid" onclick="startQuiz()">Start quiz</button>
-        </div>`;
-        return;
-      }
-      _render();
-    };
-    window.restartQuiz = function () { quizStarted = true; _restart(); };
-  }
-
-  // ═════════ 钩子：数据变化时刷新 ═════════
-  function refreshAll() {
-    try { refreshPantry(); refreshShop(); refreshWaste(); refreshRecipes(); } catch (e) { console.error('pages.js refresh failed', e); }
-  }
-  function hook(name, after) {
-    const orig = window[name];
-    if (typeof orig !== 'function') return;
-    window[name] = function (...a) {
-      const r = orig.apply(this, a);
-      try { after(...a); } catch (e) { console.error('pages.js hook ' + name, e); }
-      return r;
-    };
-  }
-
-  init();
-  wrapQuiz();
-  refreshStyles();
-  hook('render', refreshAll);
-  hook('renderWasteLog', refreshAll);
-  hook('renderShopList', refreshAll);
-
-  // 进入测验页时，如果上一轮已经做完，回到开始画面
-  const _switch = window.switchView;
-  window.switchView = function (v) {
-    if (v === 'quiz' && quizCurrent >= QUIZ_QUESTIONS.length) { quizStarted = false; quizCurrent = 0; quizScore = 0; quizAnswered = false; }
-    _switch(v);
-    refreshAll();
-  };
-})();
-
-
-// ═════════ Awareness（单独的一段，接在 pages.js 最后）═════════
-(function () {
-  'use strict';
-  const $ = id => document.getElementById(id);
-  const fmtRM = n => 'RM ' + (Number(n) || 0).toFixed(2);
+  const validYMD = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && ymd(parseYMD(s)) === s;
+  const newId = () => 'pc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const CATS = ['produce', 'dairy', 'meat', 'grain', 'other'];
+  const monthsBetween = (a, b) => { const [ay, am] = a.split('-').map(Number), [by, bm] = b.split('-').map(Number); return (by - ay) * 12 + (bm - am) + 1; };
+  const monthLabel = k => new Date(k + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const catOpts = sel => CATS.map(c => `<option value="${c}" ${c === sel ? 'selected' : ''}>${CAT_LABEL[c]}</option>`).join('');
+  const locOpts = sel => ['fridge', 'freezer', 'pantry'].map(l => `<option value="${l}" ${l === sel ? 'selected' : ''}>${LOC_LABEL[l]}</option>`).join('');
   const kpi = (v, l) => `<div class="pg-kpi"><span class="pg-kpi-num">${v}</span><span class="pg-kpi-lbl">${l}</span></div>`;
   const card = (t, b, tint = '') => `<section class="pg-card ${tint}"><h4>${t}</h4>${b}</section>`;
 
-  const view = $('view-awareness');
-  if (!view || view.dataset.pg) return;
-  view.dataset.pg = '1';
-  view.classList.add('pg-view', 'pg-awareness');
-
-  const main = document.createElement('div');
-  main.className = 'pg-main';
-  Array.from(view.children).forEach(k => main.appendChild(k));
-  const body = document.createElement('div');
-  body.className = 'pg-body';
-  body.appendChild(main);
-  const side = document.createElement('aside');
-  side.className = 'pg-side';
-  body.appendChild(side);
-
-  // ── 线条图标（代替 emoji）──
-  const svg = (d, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const P = {
-    coin: '<circle cx="12" cy="12" r="9"/><path d="M14.6 9.3c-.6-.8-1.6-1.3-2.6-1.3-1.5 0-2.6.8-2.6 2s1.1 1.7 2.6 2 2.6.8 2.6 2-1.1 2-2.6 2c-1 0-2-.5-2.6-1.3M12 5.5V8M12 16v2.5"/>',
-    therm: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/>',
-    land: '<path d="M2.5 20 9 9l4.5 7L16 12l5.5 8z"/><path d="M2.5 20h19"/>',
-    drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/><path d="M9.5 15a2.8 2.8 0 0 0 2.5 2.5"/>',
-    bowl: '<path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4"/>',
-    sprout: '<path d="M12 21v-9"/><path d="M12 12c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 15c0-3-2-5-6-5 0 3 2 5 6 5z"/>',
-    refuse: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
-    reduce: '<path d="M3.5 7l6 6 4-4 7 7"/><path d="M20.5 11v5h-5"/>',
-    recycle: '<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
-    repair: '<rect x="6" y="8" width="12" height="13" rx="3"/><path d="M8 8V4.5h8V8M6 13h12"/>',
-    think: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
-    bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
-    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>'
+  // 购买记录里每一行商品的稳定 ID（pantry 靠它回头找到来源）
+  const newItemId = () => 'pi_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  // Firestore 不接受 undefined，所以统一用这个函数整理商品行
+  const cleanItem = i => ({ id: i.id || newItemId(), name: i.name, qty: i.qty, price: i.price, category: i.category, emoji: i.emoji || '', inPantry: !!i.inPantry });
+  // 加入 pantry 时的默认存放位置和保质天数（可在弹窗里改）
+  const LOC_BY_CAT = { produce: 'fridge', dairy: 'fridge', meat: 'fridge', grain: 'pantry', other: 'pantry' };
+  const SHELF_DAYS = {
+    fridge:  { produce: 7,  dairy: 7,  meat: 3,  grain: 14,  other: 7 },
+    freezer: { produce: 90, dairy: 60, meat: 90, grain: 90,  other: 90 },
+    pantry:  { produce: 5,  dairy: 30, meat: 30, grain: 180, other: 90 }
   };
-  const tile = (k, c, s = 24) => `<span class="aw-tile ${c}">${svg(P[k], s)}</span>`;
+  const expiryFor = (loc, cat) => { const d = new Date(); d.setDate(d.getDate() + ((SHELF_DAYS[loc] || SHELF_DAYS.pantry)[cat] ?? 7)); return ymd(d); };
+  const _render = window.render, _renderWaste = window.renderWasteLog;   // 原来的 pantry / waste 渲染函数（文件末尾会包装）
 
-  view.insertAdjacentHTML('beforeend', `
-    <header class="pg-hero tone-yellow">
-      <div>
-        <h2>One third of the world's food is wasted.</h2>
-        <p>The problem is big, but most of it starts in ordinary kitchens. That is also where it is easiest to fix.</p>
-        <div class="pg-actions">
-          <button class="pg-btn yellow" onclick="switchView('pantry')">Open my pantry</button>
-          <button class="pg-btn line" onclick="switchView('quiz')">Take the quiz</button>
-        </div>
-      </div>
-      <div class="pg-art" aria-hidden="true"><svg viewBox="0 0 160 110" fill="none" stroke="var(--tone)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="80" cy="56" r="40"/><path d="M40 56h80M80 16c-16 18-16 62 0 80M80 16c16 18 16 62 0 80"/><path d="M118 20c0-10 8-14 18-14 0 10-6 16-18 14z" stroke="#4C91D8"/></svg></div>
-    </header>
-    <section class="pg-strip">
-      ${kpi('1/3', 'of food produced is wasted every year')}
-      ${kpi('17,000+', 'tonnes wasted in Malaysia daily')}
-      ${kpi('RM624', 'wasted per Malaysian household a year')}
-      ${kpi('8–10%', 'of global greenhouse gases')}
-    </section>`);
-  view.appendChild(body);
+  // ═════════ 1. 把新页面注册进现有框架 ═════════
+  const T_PURCHASES = { en: 'Purchases', ms: 'Pembelian', zh: '购买记录' };
+  const T_SPENDING = { en: 'Spending', ms: 'Perbelanjaan', zh: '消费分析' };
+  ['en', 'ms', 'zh'].forEach(l => { TRANSLATIONS[l].purchases = T_PURCHASES[l]; TRANSLATIONS[l].spending = T_SPENDING[l]; });
+  ALL_VIEWS.push('purchases', 'spending');
+  MENUS.pantry.push({ view: 'purchases', icon: ic('receipt') }, { view: 'spending', icon: ic('chart') });
+  IC.purchases = '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>';
+  IC.spending = '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/>';
+  NAV_MAIN.splice(NAV_MAIN.indexOf('receipt') + 1, 0, 'purchases', 'spending');
 
-  const R = [
-    { k: 'Refuse', s: 'Say no to extras', i: 'refuse', c: 'c-r', h: 'Say no to what you do not need', p: 'Skip impulse buys and promo bundles that lead to overbuying. Look in your pantry before you shop.', tip: 'Never shop when hungry. You will buy more than you need.', go: ['shopping', 'Open shopping list'] },
-    { k: 'Reduce', s: 'Buy and cook less', i: 'reduce', c: 'c-y', h: 'Buy less, waste less', p: 'Buy only what you will eat, cook smaller portions, watch expiry dates and plan your meals for the week.', tip: 'A shopping list stops over-buying. FoodLoop has one built in.', go: ['shopping', 'Plan a shopping list'] },
-    { k: 'Recycle', s: 'Give scraps a new life', i: 'recycle', c: 'c-g', h: 'Give scraps a second life', p: 'Compost food scraps, reuse packaging, and turn peels and bones into stock instead of binning them.', tip: 'Composting scraps cuts the methane that landfills produce.', go: ['recipes', 'Get a zero-waste menu'] },
-    { k: 'Repair', s: 'Make food last', i: 'repair', c: 'c-b', h: 'Make food last longer', p: 'Store food properly, freeze it, pickle it or ferment it. Wilted vegetables often revive in cold water.', tip: 'Move items that expire soon to the front of the fridge.', go: ['pantry', 'Check my pantry'] },
-    { k: 'Reconsider', s: 'Pause before you buy', i: 'think', c: 'c-n', h: 'Think before you act', p: 'Is that second pack really needed? Is the deal worth it if half of it gets thrown away?', tip: 'Ask yourself: will I actually eat this before it expires?', go: ['waste', 'Review my waste log'] }
-  ];
-  let ri = 0;
-  window.pgR = i => { ri = i; window.renderAwareness(); };
-
-  window.renderAwareness = function () {
-    const c = $('awareness-container');
-    if (!c) return;
-    const r = R[ri];
-
-    c.innerHTML = `
-    <section class="aw-sec">
-      <div class="aw-head"><h3>Why it matters</h3><p>Six reasons a full bin is worth caring about.</p></div>
-      <div class="aw-bento">
-        <article class="aw-card c-b feat">
-          <div class="aw-card-top">${tile('therm', 'c-b')}<h4>It heats the planet</h4></div>
-          <p>Food rotting in landfill releases methane, a greenhouse gas about 80 times stronger than CO₂ over 20 years.</p>
-          <div class="aw-vs">
-            <div><span>CO₂</span><div class="pg-bar"><i style="width:1.25%"></i></div><b>1×</b></div>
-            <div><span>Methane</span><div class="pg-bar warn"><i style="width:100%"></i></div><b>80×</b></div>
+  const host = $('main-pantry');
+  host.insertAdjacentHTML('beforeend', `
+    <section id="view-purchases" class="view-section pg-view pg-purchases" style="display:none">
+      <header class="pg-hero tone-green">
+        <div>
+          <h2>Every shop, on record.</h2>
+          <p>Your purchases stay here even after the food is eaten, deleted or thrown away. Add past shops with their real date.</p>
+          <div class="pg-actions">
+            <button class="pg-btn solid" onclick="pcOpen()">Add purchase</button>
+            <button class="pg-btn line" onclick="pcExport()">Export CSV</button>
           </div>
-        </article>
-        <article class="aw-card c-y">
-          <div class="aw-card-top">${tile('coin', 'c-y')}<h4>It costs you money</h4></div>
-          <p>Families pay for food that is never eaten. Over a lifetime that adds up to tens of thousands of ringgit.</p>
-        </article>
-        <article class="aw-card c-g">
-          <div class="aw-card-top">${tile('land', 'c-g')}<h4>It fills our landfills</h4></div>
-          <p>Food is one of the biggest parts of Malaysia's solid waste. Landfills pollute soil and groundwater and take up land.</p>
-        </article>
-        <article class="aw-card c-b">
-          <div class="aw-card-top">${tile('drop', 'c-b')}<h4>It wastes resources</h4></div>
-          <p>Every discarded item also wastes the water, energy and land used to grow, move and store it.</p>
-        </article>
-        <article class="aw-card c-y">
-          <div class="aw-card-top">${tile('bowl', 'c-y')}<h4>It sits next to hunger</h4></div>
-          <p>Millions of people go hungry while food is thrown away. Cutting household waste is also about fairness.</p>
-        </article>
-        <article class="aw-card c-g wide">
-          ${tile('sprout', 'c-g', 28)}
-          <div><h4>It shapes the next generation</h4><p>Children who grow up in waste-aware homes keep those habits for life. Every small change you make at home is one they copy.</p></div>
-        </article>
+        </div>
+        <div class="pg-art" aria-hidden="true"><svg viewBox="0 0 160 110" fill="none" stroke="var(--tone)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M40 12h80v86l-10-7-10 7-10-7-10 7-10-7-10 7-10-7-10 7z"/><path d="M56 36h48M56 52h48M56 68h28"/><path d="M96 68h8" stroke="#F4D84A" stroke-width="4"/></svg></div>
+      </header>
+      <section class="pg-strip" id="pc-strip"></section>
+      <div class="pg-body">
+        <div class="pg-main">
+          <div class="toolbar" id="pc-filters">
+            <input type="text" id="pc-q" class="search-bar" placeholder="Search store or item..." oninput="pcFilter()" />
+            <select id="pc-year" class="filter-dropdown" onchange="pcFilter()"><option value="">All years</option></select>
+            <select id="pc-month" class="filter-dropdown" onchange="pcFilter()">
+              <option value="">All months</option>
+              ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => `<option value="${pad(i + 1)}">${m}</option>`).join('')}
+            </select>
+            <input type="date" id="pc-from" class="filter-dropdown" title="From date" onchange="pcFilter()" />
+            <input type="date" id="pc-to" class="filter-dropdown" title="To date" onchange="pcFilter()" />
+            <button class="action-btn secondary" onclick="pcClearFilters()">Clear</button>
+          </div>
+          <div id="pc-list"></div>
+        </div>
+        <aside class="pg-side" id="pc-side"></aside>
       </div>
     </section>
 
-    <section class="aw-sec">
-      <div class="aw-head"><h3>The 5R framework</h3><p>Pick one to see what it means and where to do it in FoodLoop.</p></div>
-      <div class="aw-r5">
-        <div class="aw-r5-list" role="group" aria-label="5R steps">
-          ${R.map((x, i) => `<button class="aw-r5-item ${x.c} ${i === ri ? 'on' : ''}" onclick="pgR(${i})" aria-pressed="${i === ri}">${tile(x.i, x.c, 20)}<span><b>${x.k}</b><small>${x.s}</small></span></button>`).join('')}
+    <section id="view-spending" class="view-section pg-view pg-spending" style="display:none">
+      <header class="pg-hero tone-blue">
+        <div>
+          <h2>Where your grocery money goes.</h2>
+          <p>Every number here is added up from your saved purchases. Nothing is estimated.</p>
         </div>
-        <article class="aw-r5-panel ${r.c}">
-          ${tile(r.i, r.c, 34).replace('aw-tile', 'aw-tile big')}
-          <div class="aw-r5-body">
-            <h3>${r.h}</h3>
-            <p>${r.p}</p>
-            <div class="aw-tip">${svg(P.bulb, 20)}<span>${r.tip}</span></div>
-            <button class="pg-btn solid" onclick="switchView('${r.go[0]}')">${r.go[1]}</button>
-          </div>
-        </article>
+        <div class="pg-art" aria-hidden="true"><svg viewBox="0 0 160 110" fill="none" stroke="var(--tone)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 98h120"/><rect x="28" y="62" width="26" height="36" rx="3"/><rect x="66" y="34" width="26" height="64" rx="3"/><rect x="104" y="48" width="26" height="50" rx="3"/><path d="M30 40l30-16 28 10 40-24" stroke="#F4D84A" stroke-width="3.4"/></svg></div>
+      </header>
+      <div class="pg-chips" id="sp-chips"></div>
+      <div class="sp-custom" id="sp-custom" style="display:none">
+        <label>From <input type="date" id="sp-from" class="filter-dropdown" onchange="spCustom()" /></label>
+        <label>To <input type="date" id="sp-to" class="filter-dropdown" onchange="spCustom()" /></label>
       </div>
-    </section>`;
+      <section class="pg-strip" id="sp-strip"></section>
+      <div class="pg-body">
+        <div class="pg-main" id="sp-main"></div>
+        <aside class="pg-side" id="sp-side"></aside>
+      </div>
+    </section>`);
 
-    // 右侧：你自己的数字 vs 马来西亚平均
-    const year = new Date().getFullYear(), mk = today().slice(0, 7);
-    const yr = wasteLog.filter(w => w.date && w.date.startsWith(String(year))).reduce((s, w) => s + (Number(w.price) || 0), 0);
-    const mo = wasteLog.filter(w => w.date && w.date.startsWith(mk)).reduce((s, w) => s + (Number(w.price) || 0), 0);
-    const avgMonth = 624 / 12;
-    const pct = Math.min(Math.round(mo / avgMonth * 100), 100);
-    const verdict = !wasteLog.length
-      ? 'Log what you throw away and your own numbers appear here.'
-      : mo <= avgMonth ? `You are ${fmtRM(avgMonth - mo)} under the average household this month.` : `You are ${fmtRM(mo - avgMonth)} over the average household this month.`;
-    const go = (ico, txt, v) => `<li><button class="aw-go" onclick="switchView('${v}')">${ic(ico, 20)}<span>${txt}</span>${svg(P.arrow, 16)}</button></li>`;
+  // 弹窗：新增 / 编辑购买记录（沿用现有的 .overlay / .modal 样式）
+  $('app').insertAdjacentHTML('beforeend', `
+    <div class="overlay" id="pc-overlay" onclick="pcClose()">
+      <div class="modal pc-modal" onclick="event.stopPropagation()">
+        <div class="modal-header"><h2 id="pcm-title">Add purchase</h2><button class="modal-close" onclick="pcClose()">${ic('x')}</button></div>
+        <div class="modal-body">
+          <div class="pcm-grid">
+            <div class="form-field"><label class="form-label">Purchase date</label><input class="form-input" type="date" id="pcm-date" /></div>
+            <div class="form-field"><label class="form-label">Store (optional)</label><input class="form-input" type="text" id="pcm-retailer" placeholder="e.g. Giant, 99 Speedmart" /></div>
+            <div class="form-field"><label class="form-label">Receipt reference (optional)</label><input class="form-input" type="text" id="pcm-ref" placeholder="e.g. receipt number" /></div>
+          </div>
+          <div class="form-label" style="margin-top:6px">Items &nbsp;<span class="pg-muted">Price is the amount paid for that line, in RM.</span></div>
+          <div class="pcm-row pcm-head"><span>Item</span><span>Qty</span><span>Price</span><span>Category</span><span></span></div>
+          <div id="pcm-items"></div>
+          <button class="ghost-btn" type="button" onclick="pcAddRow()" style="margin-top:8px">+ Add item</button>
+          <div class="pcm-total">Total <b id="pcm-total">RM 0.00</b></div>
+          <label class="pcm-pantry" id="pcm-pantry-wrap"><input type="checkbox" id="pcm-pantry" /> <span>Also add these items to my pantry <small class="pg-muted">(you choose storage and expiry next)</small></span></label>
+          <div class="auth-error" id="pcm-error"></div>
+          <button class="btn-primary" id="pcm-save" onclick="pcSave()" style="background:var(--accent);color:#fff">Save purchase</button>
+        </div>
+      </div>
+    </div>`);
+
+  // 弹窗：把购买记录里的商品加入 pantry（选存放位置和过期日）
+  $('app').insertAdjacentHTML('beforeend', `
+    <div class="overlay" id="pp-overlay" onclick="ppClose()">
+      <div class="modal pc-modal" onclick="event.stopPropagation()">
+        <div class="modal-header"><h2>Add to pantry</h2><button class="modal-close" onclick="ppClose()">${ic('x')}</button></div>
+        <div class="modal-body">
+          <p class="pg-muted" id="pp-sub"></p>
+          <div class="pp-row pp-head"><span></span><span>Item</span><span>Qty</span><span>Storage</span><span>Expires</span></div>
+          <div id="pp-rows"></div>
+          <div class="auth-error" id="pp-error"></div>
+          <button class="btn-primary" id="pp-save" onclick="ppSave()" style="background:var(--accent);color:#fff">Add to pantry</button>
+        </div>
+      </div>
+    </div>`);
+
+  // ═════════ 2. 数据：users/{uid}/purchases ═════════
+  let purchases = [];
+  let unsub = null;
+  let loadError = false;
+  const open = new Set();
+  let editingId = null, draftId = null, saving = false;
+
+  const col = () => userRef().collection('purchases');
+
+  auth.onAuthStateChanged(user => {
+    if (unsub) { unsub(); unsub = null; }
+    purchases = []; loadError = false; open.clear();
+    if (user) {
+      unsub = db.collection('users').doc(user.uid).collection('purchases').orderBy('date', 'desc')
+        .onSnapshot(snap => { purchases = snap.docs.map(d => ({ id: d.id, ...d.data() })); loadError = false; renderAll(); if (_render) _render(); },
+          err => { console.error('purchases listener', err); loadError = true; renderAll(); });
+    }
+    renderAll();
+  });
+
+  function toDoc(f) {
+    const items = f.items.map(cleanItem);
+    return {
+      date: f.date, retailer: f.retailer || '', receiptRef: f.receiptRef || null,
+      items, total: r2(items.reduce((s, i) => s + i.price, 0)), currency: 'MYR',
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+  }
+
+  // ═════════ 3. Purchase History 页面 ═════════
+  const F = () => ({
+    q: ($('pc-q').value || '').trim().toLowerCase(), year: $('pc-year').value, month: $('pc-month').value,
+    from: $('pc-from').value, to: $('pc-to').value
+  });
+  const filtered = () => {
+    const f = F();
+    return purchases.filter(p => {
+      if (f.year && p.date.slice(0, 4) !== f.year) return false;
+      if (f.month && p.date.slice(5, 7) !== f.month) return false;
+      if (f.from && p.date < f.from) return false;
+      if (f.to && p.date > f.to) return false;
+      if (f.q) {
+        const hay = (p.retailer || '') + ' ' + (p.items || []).map(i => i.name).join(' ');
+        if (!hay.toLowerCase().includes(f.q)) return false;
+      }
+      return true;
+    });
+  };
+  window.pcFilter = () => renderPurchases();
+  window.pcClearFilters = () => { ['pc-q', 'pc-year', 'pc-month', 'pc-from', 'pc-to'].forEach(i => $(i).value = ''); renderPurchases(); };
+  window.pcToggle = id => { open.has(id) ? open.delete(id) : open.add(id); renderPurchases(); };
+
+  function renderPurchases() {
+    const list = $('pc-list'), strip = $('pc-strip'), side = $('pc-side');
+    if (!list) return;
+
+    // 年份下拉：只列出真正有记录的年份
+    const ySel = $('pc-year'), yNow = ySel.value;
+    const years = [...new Set(purchases.map(p => p.date.slice(0, 4)))].sort().reverse();
+    ySel.innerHTML = '<option value="">All years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+    ySel.value = years.includes(yNow) ? yNow : '';
+
+    const mk = today().slice(0, 7);
+    const thisMonth = purchases.filter(p => p.date.startsWith(mk));
+    strip.innerHTML = kpi(RM(thisMonth.reduce((s, p) => s + p.total, 0)), 'Spent this month') + kpi(thisMonth.length, 'Purchases this month') +
+      kpi(purchases.length, 'Records saved') + kpi(purchases[0] ? fmtDateFull(purchases[0].date) : '–', 'Latest purchase');
+
+    // 侧栏
+    const stores = {};
+    purchases.forEach(p => { const k = (p.retailer || '').trim() || 'Unknown store'; stores[k] = (stores[k] || 0) + p.total; });
+    const topStores = Object.entries(stores).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const nR = purchases.filter(p => p.source === 'receipt').length;
     side.innerHTML =
-      card('You vs the average household', `<div class="pg-kpi-num">${fmtRM(mo)}</div>
-        <div class="pg-row"><div class="pg-row-top"><span>This month</span><b>average ${fmtRM(avgMonth)}</b></div><div class="pg-bar ${mo > avgMonth ? 'warn' : ''}"><i style="width:${pct}%"></i></div></div>
-        <p class="pg-muted">${verdict}</p><p class="pg-muted">Wasted so far in ${year}: <b>${fmtRM(yr)}</b></p>`, 'tint-yellow') +
-      card('Start small', `<ul class="aw-gos">${go('pantry', 'Add what is in your fridge', 'pantry')}${go('receipt', 'Scan your next receipt', 'receipt')}${go('quiz', 'Test what you learned', 'quiz')}</ul>`, 'tint-green');
+      card('Top stores', topStores.length
+        ? `<ul class="pg-mini">${topStores.map(([n, v]) => `<li><span class="pg-grow">${esc(n)}</span><b>${RM(v)}</b></li>`).join('')}</ul>`
+        : '<p class="pg-muted">Your most-used stores show up here once you save a purchase.</p>', 'tint-yellow') +
+      card('Where records come from', `<ul class="pg-mini"><li><span class="pg-grow">Receipt scanner</span><b>${nR}</b></li><li><span class="pg-grow">Added by hand</span><b>${purchases.length - nR}</b></li></ul>`) +
+      card('Adding older shops', '<p class="pg-muted">FoodLoop never guesses when you bought something. Add a past shop yourself and pick its real date.</p><button class="pg-btn line" onclick="pcOpen()">Add purchase</button>', 'tint-green');
+
+    if (loadError) {
+      list.innerHTML = '<div class="empty"><div class="empty-icon">' + ic('alert') + '</div><p>Could not load purchases. The Firestore rules probably do not allow the <b>purchases</b> collection yet. Publish the rules from <b>firestore.rules</b> and reload.</p></div>';
+      return;
+    }
+    if (!purchases.length) {
+      list.innerHTML = '<div class="empty"><div class="empty-icon">' + ic('receipt') + '</div><p>No purchases yet. Scan a receipt, or add one by hand.</p><button class="pg-btn solid" style="margin-top:14px" onclick="pcOpen()">Add purchase</button></div>';
+      return;
+    }
+    const rows = filtered();
+    if (!rows.length) { list.innerHTML = '<div class="empty"><div class="empty-icon">' + ic('search') + '</div><p>No purchases match these filters.</p></div>'; return; }
+
+    const groups = {};
+    rows.forEach(p => (groups[p.date.slice(0, 7)] = groups[p.date.slice(0, 7)] || []).push(p));
+    list.innerHTML = Object.keys(groups).sort().reverse().map(k => {
+      const g = groups[k];
+      return `<div class="pg-month-h"><h3>${monthLabel(k)}<small>${g.length} purchase${g.length > 1 ? 's' : ''}</small></h3><span class="pc-sum">${RM(g.reduce((s, p) => s + p.total, 0))}</span></div>` +
+        g.map(cardHTML).join('');
+    }).join('');
+  }
+
+  // 这一行商品现在在哪：none = 还没加入 pantry；in = 还在 pantry；waste = 被记为浪费；used = 吃完/移除
+  function itemStatus(p, i) {
+    if (!i.id || !i.inPantry) return { k: 'none' };
+    const food = foods.find(f => f.purchaseId === p.id && f.purchaseItemId === i.id);
+    if (food) return { k: 'in', food };
+    if (wasteLog.some(w => w.purchaseId === p.id && w.purchaseItemId === i.id)) return { k: 'waste' };
+    return { k: 'used' };
+  }
+
+  function statusCell(p, i, idx) {
+    const st = itemStatus(p, i);
+    if (st.k === 'in') { const b = badgeInfo(daysLeft(st.food.expiry)); return `<button class="pc-st in ${b.cls}" onclick="pcFindInPantry('${p.id}', ${idx})" title="Show in pantry">In pantry · ${b.text}</button>`; }
+    if (st.k === 'waste') return '<span class="pc-st waste">Wasted</span>';
+    if (st.k === 'used') return '<span class="pc-st used">Used up</span>';
+    return `<button class="pc-st add" onclick="pcToPantry('${p.id}', ${idx})">+ Add to pantry</button>`;
+  }
+
+  function cardHTML(p) {
+    const d = parseYMD(p.date), isOpen = open.has(p.id), items = p.items || [], n = items.length;
+    const sts = items.map(i => itemStatus(p, i));
+    const nIn = sts.filter(s => s.k === 'in').length, nPend = sts.filter(s => s.k === 'none').length;
+    return `<article class="pc-card ${p.source === 'receipt' ? 'src-r' : 'src-m'}" id="pc-${p.id}">
+      <button class="pc-head" onclick="pcToggle('${p.id}')" aria-expanded="${isOpen}">
+        <span class="pc-date"><b>${d.getDate()}</b>${d.toLocaleDateString('en-GB', { month: 'short' })}</span>
+        <span class="pg-grow"><span class="pc-store">${esc(p.retailer || 'Unknown store')}</span>
+          <span class="pc-meta">${n} item${n === 1 ? '' : 's'}${nIn ? ` · <span class="pc-in-count">${nIn} in pantry</span>` : ''} <span class="pg-tag">${p.source === 'receipt' ? 'Receipt scan' : 'Added by hand'}</span></span></span>
+        <span class="pc-total">${RM(p.total)}</span>
+      </button>
+      ${isOpen ? `<div class="pc-body">
+        <table class="pc-items"><tr><th>Item</th><th>Qty</th><th>Category</th><th>Pantry</th><th>Price</th></tr>
+        ${items.map((i, idx) => `<tr><td>${esc(i.name)}</td><td>${esc(i.qty)}</td><td>${CAT_LABEL[i.category] || 'Other'}</td><td class="pc-stcell">${statusCell(p, i, idx)}</td><td>${RM(i.price)}</td></tr>`).join('')}</table>
+        ${p.receiptRef ? `<p class="pg-muted">Receipt reference: ${esc(p.receiptRef)}</p>` : ''}
+        <div class="pc-actions">${nPend ? `<button class="pg-btn solid" onclick="pcToPantry('${p.id}')">Add ${nPend === n ? 'all' : nPend} to pantry</button>` : ''}<button class="ghost-btn" onclick="pcOpen('${p.id}')">Edit</button><button class="ghost-btn pc-del" onclick="pcDelete('${p.id}')">Delete</button></div>
+      </div>` : ''}
+    </article>`;
+  }
+
+  window.pcDelete = async id => {
+    const nLinked = foods.filter(f => f.purchaseId === id).length;
+    if (!confirm(nLinked ? `Delete this purchase record? ${nLinked} item${nLinked > 1 ? 's' : ''} from it will stay in your pantry, but will no longer show where they came from.` : 'Delete this purchase record? Your pantry is not affected.')) return;
+    try { await col().doc(id).delete(); open.delete(id); toast('Purchase deleted'); }
+    catch (e) { console.error(e); toast('Could not delete. Try again.'); }
   };
 
-  window.renderAwareness();
+  window.pcExport = () => {
+    const rows = filtered();
+    if (!rows.length) { toast('Nothing to export'); return; }
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const out = [['Purchase ID', 'Date', 'Store', 'Source', 'Receipt reference', 'Item', 'Qty', 'Category', 'Item price (RM)', 'Purchase total (RM)'].join(',')];
+    rows.forEach(p => (p.items || []).forEach(i => out.push([q(p.id), p.date, q(p.retailer), p.source, q(p.receiptRef), q(i.name), i.qty, CAT_LABEL[i.category] || 'Other', Number(i.price).toFixed(2), Number(p.total).toFixed(2)].join(','))));
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + out.join('\n'));
+    a.download = 'food-keeper-purchases.csv';
+    a.click();
+    toast('Purchases exported');
+  };
+
+  // ═════════ 4. 新增 / 编辑弹窗 ═════════
+  const rowHTML = (it = {}) => `<div class="pcm-row" data-iid="${esc(it.id || newItemId())}" data-emoji="${esc(it.emoji || '')}" data-inpantry="${it.inPantry ? 1 : 0}"><input class="form-input pcm-name" placeholder="Item name" value="${esc(it.name || '')}" /><input class="form-input pcm-qty" type="number" min="0" step="any" value="${it.qty ?? 1}" /><input class="form-input pcm-price" type="number" min="0" step="0.01" placeholder="0.00" value="${it.price ?? ''}" /><select class="form-input pcm-cat">${catOpts(it.category || 'other')}</select><button type="button" class="icon-btn pcm-del" aria-label="Remove item">✕</button></div>`;
+  window.pcAddRow = () => { $('pcm-items').insertAdjacentHTML('beforeend', rowHTML()); };
+  const readRows = () => [...$('pcm-items').querySelectorAll('.pcm-row')].map(r => ({
+    id: r.dataset.iid, emoji: r.dataset.emoji || '', inPantry: r.dataset.inpantry === '1',
+    name: r.querySelector('.pcm-name').value.trim(), qty: num(r.querySelector('.pcm-qty').value) || 1,
+    price: r2(num(r.querySelector('.pcm-price').value)), category: r.querySelector('.pcm-cat').value,
+    _blank: !r.querySelector('.pcm-name').value.trim() && !r.querySelector('.pcm-price').value
+  }));
+  const updateTotal = () => { $('pcm-total').textContent = RM(readRows().reduce((s, i) => s + i.price, 0)); };
+  $('pcm-items').addEventListener('input', updateTotal);
+  $('pcm-items').addEventListener('click', e => {
+    if (!e.target.closest('.pcm-del')) return;
+    const rows = $('pcm-items').querySelectorAll('.pcm-row');
+    if (rows.length > 1) e.target.closest('.pcm-row').remove(); else { const r0 = rows[0]; r0.querySelectorAll('input').forEach(i => i.value = ''); r0.dataset.iid = newItemId(); r0.dataset.emoji = ''; r0.dataset.inpantry = '0'; }
+    updateTotal();
+  });
+  const showErr = m => { const e = $('pcm-error'); e.textContent = m; e.className = 'auth-error' + (m ? ' show' : ''); };
+
+  window.pcOpen = id => {
+    const p = id ? purchases.find(x => x.id === id) : null;
+    editingId = p ? p.id : null;
+    draftId = p ? p.id : newId();          // 新记录先生成 ID：连点保存也只会写同一份文档
+    $('pcm-title').textContent = p ? 'Edit purchase' : 'Add purchase';
+    $('pcm-date').value = p ? p.date : today();
+    $('pcm-date').max = today();
+    $('pcm-retailer').value = p ? (p.retailer || '') : '';
+    $('pcm-ref').value = p ? (p.receiptRef || '') : '';
+    $('pcm-items').innerHTML = (p && p.items.length ? p.items : [{}]).map(rowHTML).join('');
+    showErr('');
+    updateTotal();
+    $('pcm-pantry-wrap').style.display = p ? 'none' : '';            // 只有新增时才问
+    $('pcm-pantry').checked = !p;
+    $('pc-overlay').classList.add('open');
+  };
+  // 日期是几天前的旧账 → 食物多半已经吃完，默认不勾
+  $('pcm-date').addEventListener('change', () => {
+    const d = $('pcm-date').value;
+    if (validYMD(d)) $('pcm-pantry').checked = Math.round((parseYMD(today()) - parseYMD(d)) / 864e5) <= 2;
+  });
+  window.pcClose = () => $('pc-overlay').classList.remove('open');
+
+  window.pcSave = async () => {
+    if (saving) return;
+    const date = $('pcm-date').value;
+    const items = readRows().filter(i => !i._blank);
+    if (!validYMD(date)) return showErr('Pick the purchase date.');
+    if (date > today()) return showErr('The purchase date cannot be in the future.');
+    if (!items.length) return showErr('Add at least one item.');
+    if (items.some(i => !i.name)) return showErr('Give every item a name.');
+    saving = true; $('pcm-save').disabled = true;
+    try {
+      const f = { date, retailer: $('pcm-retailer').value.trim(), receiptRef: $('pcm-ref').value.trim(), items };
+      const doc = toDoc(f), wasEditing = !!editingId, toPantry = !wasEditing && $('pcm-pantry').checked;
+      if (wasEditing) {
+        const old = purchases.find(x => x.id === editingId);
+        await col().doc(editingId).update(doc);
+        // 价格改了 → pantry 里对应食物的价格跟着改（库存价值、浪费金额才对得上）
+        if (old) for (const it of doc.items) {
+          const prev = (old.items || []).find(o => o.id === it.id);
+          if (!prev || prev.price === it.price) continue;
+          for (const food of foods.filter(x => x.purchaseId === editingId && x.purchaseItemId === it.id)) await updateFood(food.id, { price: it.price }).catch(console.error);
+        }
+      } else await col().doc(draftId).set({ ...doc, userId: currentUser.uid, source: 'manual', createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+      pcClose(); toast(wasEditing ? 'Purchase updated' : 'Purchase saved');
+      if (toPantry) openPantryModal({ id: draftId, date, retailer: f.retailer, items: doc.items }, doc.items.map((it, i) => ({ it, i })));
+    } catch (e) { console.error(e); showErr('Could not save. Check your connection and try again.'); }
+    saving = false; $('pcm-save').disabled = false;
+  };
+
+  // ═════════ 5. Monthly Spending ═════════
+  let range = 'month', customFrom = '', customTo = '';
+  const RANGES = [['month', 'This month'], ['last', 'Last month'], ['3', 'Last 3 months'], ['6', 'Last 6 months'], ['custom', 'Custom']];
+  window.spRange = r => { range = r; renderSpending(); };
+  window.spCustom = () => { customFrom = $('sp-from').value; customTo = $('sp-to').value; renderSpending(); };
+
+  function bounds() {
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    if (range === 'month') return [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))];
+    if (range === 'last') return [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))];
+    if (range === '3') return [ymd(new Date(y, m - 2, 1)), ymd(new Date(y, m + 1, 0))];
+    if (range === '6') return [ymd(new Date(y, m - 5, 1)), ymd(new Date(y, m + 1, 0))];
+    let f = customFrom || (purchases.length ? purchases[purchases.length - 1].date : today()), t = customTo || today();
+    if (f > t) [f, t] = [t, f];
+    return [f, t];
+  }
+  const sumBy = (arr, key) => { const o = {}; arr.forEach(p => (p.items || []).forEach(i => { const c = i[key] || 'other'; o[c] = (o[c] || 0) + i.price; })); return o; };
+  const pct = (a, b) => b ? Math.round((a - b) / b * 100) : null;
+
+  function renderSpending() {
+    const strip = $('sp-strip'), main = $('sp-main'), side = $('sp-side');
+    if (!strip) return;
+    $('sp-chips').innerHTML = RANGES.map(([k, l]) => `<button class="pg-chip blue ${range === k ? 'on' : ''}" onclick="spRange('${k}')">${l}</button>`).join('');
+    $('sp-custom').style.display = range === 'custom' ? 'flex' : 'none';
+
+    if (loadError || !purchases.length) {
+      strip.innerHTML = ''; side.innerHTML = '';
+      main.innerHTML = loadError
+        ? '<div class="empty"><div class="empty-icon">' + ic('alert') + '</div><p>Could not load purchases. Publish the rules from <b>firestore.rules</b> and reload.</p></div>'
+        : '<div class="empty"><div class="empty-icon">' + ic('chart') + '</div><p>No spending to show yet. Save a purchase and your charts appear here.</p><div class="pc-empty-actions"><button class="pg-btn solid" onclick="switchView(\'receipt\')">Scan a receipt</button><button class="pg-btn line" onclick="switchView(\'purchases\'); pcOpen()">Add by hand</button></div></div>';
+      return;
+    }
+
+    const [from, to] = bounds();
+    const inR = purchases.filter(p => p.date >= from && p.date <= to);
+    const total = inR.reduce((s, p) => s + p.total, 0);
+    const nM = Math.max(monthsBetween(from, to), 1);
+    strip.innerHTML = kpi(RM(total), 'Total spent') + kpi(inR.length, 'Purchases') +
+      kpi(inR.length ? RM(total / inR.length) : '–', 'Average purchase') + kpi(inR.length ? RM(total / nM) : '–', `Monthly average (${nM} month${nM > 1 ? 's' : ''})`);
+
+    // 月度柱状图（至少显示 6 个月，最多 12 个月；范围内的月份用绿色）
+    const byM = {}; purchases.forEach(p => { const k = p.date.slice(0, 7); byM[k] = (byM[k] || 0) + p.total; });
+    const span = Math.min(Math.max(nM, 6), 12), [ey, em] = to.slice(0, 7).split('-').map(Number), cols = [];
+    for (let i = span - 1; i >= 0; i--) {
+      const d = new Date(ey, em - 1 - i, 1), k = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+      cols.push({ k, v: byM[k] || 0, label: d.toLocaleDateString('en-GB', { month: 'short' }), in: k >= from.slice(0, 7) && k <= to.slice(0, 7) });
+    }
+    const mx = Math.max(...cols.map(c => c.v), 1);
+    const chart = card('Monthly spending', `<div class="pg-cols sp-tall">${cols.map(c => `<div class="pg-col ${c.in ? 'now' : ''}" title="${monthLabel(c.k)}: ${RM(c.v)}">${c.v ? `<b>${Math.round(c.v)}</b>` : ''}<i style="height:${c.v ? Math.max(c.v / mx * 100, 4) : 2}%"></i>${c.label}</div>`).join('')}</div><p class="pg-muted">Green months are inside your selected range. Values in RM.</p>`);
+
+    // 分类
+    const cats = Object.entries(sumBy(inR, 'category')).sort((a, b) => b[1] - a[1]);
+    const catTotal = cats.reduce((s, c) => s + c[1], 0) || 1;
+    const catCard = card('Spending by category', cats.length
+      ? cats.map(([c, v]) => `<div class="pg-row"><div class="pg-row-top"><span>${catIc(c)} ${CAT_LABEL[c] || 'Other'}</span><b>${RM(v)} · ${Math.round(v / catTotal * 100)}%</b></div><div class="pg-bar"><i style="width:${Math.round(v / catTotal * 100)}%"></i></div></div>`).join('')
+      : '<p class="pg-muted">No purchases in this range.</p>');
+
+    // 频率
+    const wd = [0, 0, 0, 0, 0, 0, 0]; inR.forEach(p => wd[(parseYMD(p.date).getDay() + 6) % 7]++);
+    const wmx = Math.max(...wd, 1), dates = [...new Set(inR.map(p => p.date))].sort();
+    const upTo = to < today() ? to : today(), daySpan = Math.max(Math.round((parseYMD(upTo) - parseYMD(from)) / 864e5) + 1, 1);
+    const gap = dates.length > 1 ? Math.round((parseYMD(dates[dates.length - 1]) - parseYMD(dates[0])) / 864e5 / (dates.length - 1)) : null;
+    const freq = card('How often you shop', inR.length
+      ? `<div class="pg-cols sp-short">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => `<div class="pg-col">${wd[i] ? `<b>${wd[i]}</b>` : ''}<i style="height:${wd[i] ? Math.max(wd[i] / wmx * 100, 6) : 2}%"></i>${d}</div>`).join('')}</div>
+         <p class="pg-muted">About ${(inR.length / (daySpan / 7)).toFixed(1)} purchases a week${gap !== null ? `, roughly every ${gap} day${gap === 1 ? '' : 's'}` : ''}.</p>`
+      : '<p class="pg-muted">No purchases in this range.</p>');
+    main.innerHTML = chart + catCard + freq;
+
+    // 本月 vs 上月（固定对比，不受范围影响）
+    const now = new Date(), tk = ymd(now).slice(0, 7), lk = (d => d.getFullYear() + '-' + pad(d.getMonth() + 1))(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    const tm = purchases.filter(p => p.date.startsWith(tk)), lm = purchases.filter(p => p.date.startsWith(lk));
+    const tt = tm.reduce((s, p) => s + p.total, 0), lt = lm.reduce((s, p) => s + p.total, 0), ch = pct(tt, lt);
+    const cT = sumBy(tm, 'category'), cL = sumBy(lm, 'category');
+    const diffs = [...new Set([...Object.keys(cT), ...Object.keys(cL)])].map(c => [c, (cT[c] || 0) - (cL[c] || 0)]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3);
+    side.innerHTML =
+      card('This month vs last month', `<div class="pg-kpi-num">${RM(tt)}</div>
+        <p class="pg-muted">${lm.length ? `Last month: ${RM(lt)} over ${lm.length} purchase${lm.length > 1 ? 's' : ''}.` : 'No purchases saved for last month.'}</p>
+        ${ch === null ? '' : `<p class="pg-delta">${ch === 0 ? 'Same as last month.' : `${Math.abs(ch)}% ${ch > 0 ? 'more' : 'less'} than last month.`}</p>`}`, 'tint-yellow') +
+      card('Spent vs wasted', (() => {
+        const wasted = wasteLog.filter(w => w.date && w.date >= from && w.date <= to).reduce((s, w) => s + (Number(w.price) || 0), 0);
+        const nW = wasteLog.filter(w => w.date && w.date >= from && w.date <= to).length;
+        return `<div class="pg-kpi-num">${RM(wasted)}</div><p class="pg-muted">${nW} item${nW === 1 ? '' : 's'} logged as waste in this range${total > 0 ? `, about ${Math.round(wasted / total * 100)}% of the ${RM(total)} you spent` : ''}.</p>`;
+      })()) +
+      card('Biggest category changes', diffs.length && lm.length
+        ? `<ul class="pg-mini">${diffs.map(([c, v]) => `<li><span class="pg-emo">${catIc(c)}</span><span class="pg-grow">${CAT_LABEL[c] || 'Other'}</span><b>${v >= 0 ? '+' : '−'}${RM(Math.abs(v))}</b></li>`).join('')}</ul>`
+        : '<p class="pg-muted">Needs purchases from both months to compare.</p>') +
+      card('Keep it accurate', '<p class="pg-muted">Charts only count saved purchases. If you shopped before using FoodLoop, add those shops with their real dates.</p><button class="pg-btn line" onclick="switchView(\'purchases\'); pcOpen()">Add past purchase</button>', 'tint-green');
+  }
+
+  function renderAll() { renderPurchases(); renderSpending(); }
+
+  // ═════════ 6. 收据扫描：检查 → 确认 → 保存购买记录 + 加入 Pantry ═════════
+  let scan = null, savingScan = false;
+
+  // 让 AI 顺便读出店名、日期、数量（只追加字段，原来的 JSON 数组格式不变；读不到就留空）
+  try {
+    if (window.puter && puter.ai && !puter.ai.__fkPc) {
+      const prev = puter.ai.chat;
+      puter.ai.chat = function (prompt, ...rest) {
+        if (typeof prompt === 'string' && prompt.includes('receipt parser'))
+          prompt += '\nAlso add these fields to every object: "quantity" (number, 1 if not shown), "retailer" (store name printed on the receipt, or "" if not visible), "purchase_date" (YYYY-MM-DD printed on the receipt, or "" if not visible). Never guess a value that is not printed on the receipt.';
+        return prev.call(puter.ai, prompt, ...rest);
+      };
+      puter.ai.__fkPc = true;
+    }
+  } catch (e) { console.warn('Receipt prompt patch skipped', e); }
+
+  const _process = window.processReceiptImage;
+  window.processReceiptImage = async function () {
+    await _process.apply(this, arguments);
+    try { setupScanEditor(); } catch (e) { console.error('Scan editor failed', e); }
+  };
+
+  function scanRow(it) {
+    const days = parseInt(it.estimated_expiry_days) || 7;
+    return `<div class="sc-row" data-iid="${newItemId()}" data-emoji="${esc(it.emoji || '🍽️')}">
+      <input type="checkbox" class="sc-add" checked title="Add to pantry" aria-label="Add to pantry" />
+      <input class="form-input sc-name" value="${esc(it.name || '')}" aria-label="Item name" />
+      <input class="form-input sc-qty" type="number" min="0" step="any" value="${num(it.quantity) || 1}" aria-label="Quantity" />
+      <input class="form-input sc-price" type="number" min="0" step="0.01" value="${(Number(it.price) || 0).toFixed(2)}" aria-label="Price" />
+      <select class="form-input sc-cat" aria-label="Category">${catOpts(CATS.includes(it.category) ? it.category : 'other')}</select>
+      <select class="form-input sc-loc" aria-label="Storage">${locOpts(['fridge', 'freezer', 'pantry'].includes(it.location) ? it.location : 'fridge')}</select>
+      <input class="form-input sc-days" type="number" min="0" step="1" value="${days}" aria-label="Days until expiry" />
+      <button type="button" class="icon-btn sc-del" aria-label="Remove line">${ic('x')}</button></div>`;
+  }
+
+  function setupScanEditor() {
+    const wrap = document.querySelector('#receipt-results-container .receipt-data-table-wrapper');
+    if (!wrap || !scannedReceiptItems.length) return;
+    const first = scannedReceiptItems[0] || {};
+    const rd = validYMD(first.purchase_date) && first.purchase_date <= today() ? first.purchase_date : '';
+    const file = ($('receipt-file').files || [])[0];
+    scan = { id: newId(), file: file ? file.name : '' };
+    wrap.innerHTML = `
+      <p class="pg-muted" style="margin-bottom:10px">Check what the AI read. Fix anything wrong, untick lines you do not want in your pantry, then save.</p>
+      <div class="sc-fields">
+        <div class="form-field"><label class="form-label">Store</label><input class="form-input" id="sc-retailer" value="${esc((first.retailer || '').toString().trim())}" placeholder="Store name" /></div>
+        <div class="form-field"><label class="form-label">Purchase date ${rd ? '' : '<span class="pg-muted">(not found on receipt, check it)</span>'}</label><input class="form-input" type="date" id="sc-date" max="${today()}" value="${rd || today()}" /></div>
+      </div>
+      <div class="sc-grid">
+        <div class="sc-row sc-headrow"><span title="Add to pantry">Pantry</span><span>Item</span><span>Qty</span><span>Price (RM)</span><span>Category</span><span>Storage</span><span>Expiry (days)</span><span></span></div>
+        <div id="sc-rows">${scannedReceiptItems.map(scanRow).join('')}</div>
+      </div>
+      <div class="pcm-total">Receipt total <b id="sc-total"></b></div>`;
+    const upd = () => { $('sc-total').textContent = RM([...wrap.querySelectorAll('.sc-price')].reduce((s, i) => s + num(i.value), 0)); };
+    wrap.addEventListener('input', upd);
+    wrap.addEventListener('click', e => { if (e.target.closest('.sc-del')) { e.target.closest('.sc-row').remove(); upd(); } });
+    upd();
+    const btn = $('add-to-inventory-btn');
+    if (btn) btn.textContent = 'Save purchase & add to pantry';
+  }
+
+  function resetReceiptUI() {
+    scannedReceiptItems = []; scan = null; currentReceiptBase64 = null;
+    $('receipt-results-container').innerHTML = '';
+    $('receipt-file').value = '';
+    $('receipt-preview-box').style.display = 'none';
+    const b = $('add-to-inventory-btn'); if (b) { b.style.display = 'none'; b.textContent = 'Add All Items to Inventory'; }
+  }
+
+  const _addScanned = window.addScannedItemsToInventory;
+  window.addScannedItemsToInventory = async function () {
+    if (!scan) { if (scannedReceiptItems.length) return _addScanned.apply(this, arguments); return; }
+    if (savingScan) return;
+    const rows = [...document.querySelectorAll('#receipt-results-container .sc-row:not(.sc-headrow)')].map(r => ({
+      name: r.querySelector('.sc-name').value.trim(), qty: num(r.querySelector('.sc-qty').value) || 1,
+      price: r2(num(r.querySelector('.sc-price').value)), category: r.querySelector('.sc-cat').value,
+      location: r.querySelector('.sc-loc').value, days: Math.max(parseInt(r.querySelector('.sc-days').value) || 7, 0),
+      id: r.dataset.iid, emoji: r.dataset.emoji, add: r.querySelector('.sc-add').checked
+    })).filter(i => i.name);
+    const date = $('sc-date').value, retailer = $('sc-retailer').value.trim();
+    if (!rows.length) { alert('There are no items to save.'); return; }
+    if (!validYMD(date) || date > today()) { alert('Pick a valid purchase date (not in the future).'); return; }
+
+    const total = r2(rows.reduce((s, i) => s + i.price, 0));
+    const dup = purchases.find(p => p.id !== scan.id && p.date === date && Math.abs(p.total - total) < 0.005 && (p.retailer || '').toLowerCase() === retailer.toLowerCase());
+    if (dup && !confirm('A purchase with the same date, store and total is already saved. Save this one anyway?')) return;
+
+    savingScan = true;
+    const btn = $('add-to-inventory-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+    // 先存购买记录（inPantry 先全是 false，等食物真的写进 pantry 后再标记）
+    const items = rows.map(i => ({ id: i.id, name: i.name, qty: i.qty, price: i.price, category: i.category, emoji: i.emoji, inPantry: false }));
+    try {
+      // 固定 ID：同一张收据无论点几次确认，都只会写入同一份文档
+      await col().doc(scan.id).set({ ...toDoc({ date, retailer, receiptRef: scan.file, items }), userId: currentUser.uid, source: 'receipt', createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    } catch (e) {
+      console.error(e);
+      toast('Could not save the purchase, so nothing was added to your pantry. Try again.');
+      savingScan = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Save purchase & add to pantry'; }
+      return;
+    }
+    // 再把勾选的行加入 pantry，并且和这张购买记录连起来
+    const entries = rows.map((r, i) => r.add ? { i, name: r.name, qty: r.qty, location: r.location, expiry: (() => { const e = new Date(); e.setDate(e.getDate() + r.days); return ymd(e); })() } : null).filter(Boolean);
+    const sid = scan.id, res = await addItemsToPantry(sid, items, entries);
+    savingScan = false;
+    if (btn) btn.disabled = false;
+    resetReceiptUI();      // 购买记录已经存好了：剩下没加进去的可以到 Purchases 页面再加，避免重复添加
+    if (res.error) { toast(`Purchase saved, but only ${res.added} of ${entries.length} item(s) reached your pantry. Add the rest from the Purchases page.`, 5000); switchView('purchases'); open.add(sid); renderPurchases(); return; }
+    toast(`Purchase saved. ${res.added} item${res.added === 1 ? '' : 's'} added to your pantry.`);
+    switchView('pantry');
+  };
+
+  // ═════════ 7. Purchases ↔ Pantry 连接 ═════════
+  // 把一批商品写进 pantry（每件食物带着 purchaseId + purchaseItemId），再回头把购买记录里这些行标记为 inPantry。
+  // entries: [{ i: 商品在 items 里的位置, name, qty, location, expiry }]
+  async function addItemsToPantry(pid, items, entries) {
+    const next = items.map(cleanItem);            // 旧记录没有 ID 的行在这里补上
+    const done = new Set(); let error = null;
+    for (const e of entries) {
+      const it = next[e.i];
+      try {
+        await addFood({
+          name: e.name, expiry: e.expiry, emoji: it.emoji || CAT_ICON[it.category] || '🍽️', qty: String(e.qty),
+          note: 'From purchase', location: e.location, category: it.category, price: it.price,
+          purchaseId: pid, purchaseItemId: it.id
+        });
+        done.add(e.i);
+      } catch (ex) { console.error(ex); error = ex; break; }
+    }
+    if (done.size) {
+      try {
+        await col().doc(pid).update({ items: next.map((it, i) => ({ ...it, inPantry: it.inPantry || done.has(i) })), updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+      } catch (ex) { console.error(ex); error = error || ex; }
+    }
+    return { added: done.size, error };
+  }
+
+  // Pantry 卡片上的来源标签
+  window.pcChip = f => {
+    if (!f.purchaseId) return '';
+    const p = purchases.find(x => x.id === f.purchaseId);
+    return p ? `<button class="pc-chip" onclick="pcJump('${p.id}')" title="Open this purchase">${ic('receipt')} ${esc(p.retailer || 'Purchase')} · ${fmtDate(p.date)}</button>` : '';
+  };
+
+  // Pantry → 购买记录
+  window.pcJump = id => {
+    if (bulkMode) return;
+    switchView('purchases');
+    open.add(id);
+    ['pc-q', 'pc-year', 'pc-month', 'pc-from', 'pc-to'].forEach(i => $(i).value = '');
+    renderPurchases();
+    const el = $('pc-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  // 购买记录 → Pantry（直接过滤出那件食物）
+  window.pcFindInPantry = (pid, idx) => {
+    const p = purchases.find(x => x.id === pid), it = p && p.items[idx];
+    if (!it) return;
+    const food = foods.find(f => f.purchaseId === pid && f.purchaseItemId === it.id);
+    const q = food ? food.name : it.name;
+    switchView('pantry');
+    $('search-input').value = q; handleSearch(q);
+    $('loc-filter').value = 'all'; handleLocationFilter('all');
+  };
+
+  // 「加入 pantry」弹窗
+  let pp = null, ppSaving = false;
+  const ppErr = m => { const e = $('pp-error'); e.textContent = m; e.className = 'auth-error' + (m ? ' show' : ''); };
+  window.pcToPantry = (pid, idx) => {
+    const p = purchases.find(x => x.id === pid); if (!p) return;
+    const list = (p.items || []).map((it, i) => ({ it, i })).filter(x => itemStatus(p, x.it).k === 'none' && (idx === undefined || x.i === idx));
+    if (!list.length) { toast('Everything here is already in your pantry'); return; }
+    openPantryModal(p, list);
+  };
+  function openPantryModal(p, list) {
+    pp = { p };
+    $('pp-sub').textContent = `From ${p.retailer || 'your purchase'} on ${fmtDateFull(p.date)}. Untick anything you do not want in your pantry (for example food that is already eaten).`;
+    $('pp-rows').innerHTML = list.map(({ it, i }) => {
+      const cat = CATS.includes(it.category) ? it.category : 'other', loc = LOC_BY_CAT[cat];
+      return `<div class="pp-row" data-i="${i}" data-cat="${cat}">
+        <input type="checkbox" class="pp-on" checked aria-label="Add to pantry" />
+        <input class="form-input pp-name" value="${esc(it.name)}" aria-label="Item name" />
+        <input class="form-input pp-qty" value="${esc(it.qty)}" aria-label="Quantity" />
+        <select class="form-input pp-loc" aria-label="Storage">${locOpts(loc)}</select>
+        <input class="form-input pp-exp" type="date" value="${expiryFor(loc, cat)}" aria-label="Expiry date" /></div>`;
+    }).join('');
+    ppErr('');
+    $('pp-save').disabled = false; $('pp-save').textContent = 'Add to pantry';
+    $('pp-overlay').classList.add('open');
+  }
+  $('pp-rows').addEventListener('input', e => { if (e.target.classList.contains('pp-exp')) e.target.dataset.dirty = '1'; });
+  $('pp-rows').addEventListener('change', e => {       // 换存放位置 → 如果过期日还没被手动改过，就按新位置重新估算
+    if (!e.target.classList.contains('pp-loc')) return;
+    const row = e.target.closest('.pp-row'), exp = row.querySelector('.pp-exp');
+    if (!exp.dataset.dirty) exp.value = expiryFor(e.target.value, row.dataset.cat);
+  });
+  window.ppClose = () => { $('pp-overlay').classList.remove('open'); pp = null; };
+  window.ppSave = async () => {
+    if (ppSaving || !pp) return;
+    const entries = [...$('pp-rows').querySelectorAll('.pp-row')].filter(r => r.querySelector('.pp-on').checked).map(r => ({
+      i: +r.dataset.i, name: r.querySelector('.pp-name').value.trim(), qty: r.querySelector('.pp-qty').value.trim() || '1',
+      location: r.querySelector('.pp-loc').value, expiry: r.querySelector('.pp-exp').value
+    }));
+    if (!entries.length) return ppErr('Tick at least one item, or close this window.');
+    if (entries.some(e => !e.name)) return ppErr('Give every ticked item a name.');
+    if (entries.some(e => !validYMD(e.expiry))) return ppErr('Pick an expiry date for every ticked item.');
+    ppSaving = true; $('pp-save').disabled = true; $('pp-save').textContent = 'Adding...';
+    const { p } = pp;
+    const res = await addItemsToPantry(p.id, p.items, entries);
+    ppSaving = false;
+    if (res.error) {
+      $('pp-save').disabled = false; $('pp-save').textContent = 'Add to pantry';
+      if (!res.added) return ppErr('Could not add to your pantry. Check your connection and try again.');
+      ppClose(); toast(`Only ${res.added} of ${entries.length} item(s) reached your pantry. Add the rest again from this purchase.`, 5000); return;
+    }
+    ppClose(); toast(`${res.added} item${res.added === 1 ? '' : 's'} added to your pantry.`);
+  };
+
+  // 食物被吃掉 / 记为浪费 / 过期日变化 → app.js 会重画 pantry，这里顺带刷新购买记录里的状态
+  if (_render) window.render = function () { _render.apply(this, arguments); try { renderAll(); } catch (e) { console.error(e); } };
+  if (_renderWaste) window.renderWasteLog = function () { _renderWaste.apply(this, arguments); try { renderAll(); } catch (e) { console.error(e); } };
+
+  // 初始化：重画侧边栏（加入两个新入口）和当前语言
+  try { renderSidebar(); } catch (e) { console.error(e); }
+  renderAll();
 })();
