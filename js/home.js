@@ -1,12 +1,13 @@
 // ── 侧边栏 ──
-const NAV_MAIN      = ['home', 'pantry', 'shopping', 'recipes', 'receipt', 'waste'];
+const NAV_MAIN      = ['home', 'pantry', 'shopping', 'recipes', 'receipt', 'waste', 'impact'];
 const NAV_COMMUNITY = ['leaderboard', 'awareness', 'quiz'];
 
-const NAV_EN = { pantry: 'Pantry Tracker', recipes: 'AI Recipes', receipt: 'Receipt Scanner' };
+const NAV_EN = { pantry: 'Pantry Tracker', recipes: 'AI Recipes', receipt: 'Receipt Scanner', impact: 'Impact Center' };
 
 function navLabel(id) {
   const t = TRANSLATIONS[currentLang];
   if (id === 'home') return stripLead(t.backHome);
+  if (id === 'impact') return 'Impact Center';
   if (currentLang === 'en' && NAV_EN[id]) return NAV_EN[id];
   return stripLead(t[id]);   // 去掉原来的 emoji
 }
@@ -28,7 +29,7 @@ function renderSidebar() {
   }
   const t = TRANSLATIONS[currentLang];
   nav.innerHTML = `
-    <button class="sb-brand" onclick="goHome()" aria-label="Food Keeper"><svg viewBox="148 190 1252 480" aria-hidden="true"><use href="#fk-lockup"/></svg></button>
+    <button class="sb-brand" onclick="goHome()" aria-label="FoodLoop"><svg viewBox="148 190 1252 480" aria-hidden="true"><use href="#fk-lockup"/></svg></button>
     <div class="sb-group">${NAV_MAIN.map(navBtn).join('')}</div>
     <div class="sb-divider"></div>
     <div class="sb-label">Community</div>
@@ -84,7 +85,7 @@ function renderHome() {
   }).join('') : `<li class="hd-empty">Nothing stored yet. Add your first ingredient to see it here.</li>`;
 
   el.innerHTML = `
-  <section class="hd-hero">
+  <section class="hd-hero hd-panel">
     <div class="hd-hero-text">
       <h2>Make every ingredient count.</h2>
       <p>Know what you have. Use what you need. Waste less food.</p>
@@ -102,10 +103,10 @@ function renderHome() {
     </svg>
   </section>
 
-  <section class="hd-overview" aria-label="Kitchen overview">
-    <div class="ov-big"><span class="ov-num">${foods.length}</span><span class="ov-lbl">Total ingredients</span></div>
-    <div class="ov-warn ${soon.length ? 'on' : ''}"><strong>${soon.length}</strong> expiring within ${notifDays} days${soon.length ? ': ' + esc(soon.slice(0, 2).map(f => f.name).join(', ')) + (soon.length > 2 ? '…' : '') : ''}</div>
-    <div class="ov-side"><span><strong>${expired.length}</strong> expired</span><span><strong>RM ${waste.toFixed(2)}</strong> wasted this month</span></div>
+  <section class="hd-overview" aria-label="FoodLoop impact snapshot">
+    <div class="ov-card ov-total"><span class="ov-kicker">YOUR FOODLOOP SNAPSHOT</span><div class="ov-big"><span class="ov-num">${foods.length}</span><span class="ov-lbl">Items being managed</span></div><span class="ov-foot">Every item tracked is a chance to waste less.</span></div>
+    <div class="ov-card ov-alert ${soon.length ? 'on' : ''}"><span class="ov-kicker">NEEDS YOUR ATTENTION</span><div class="ov-alert-num">${soon.length}</div><strong>Expiring within ${notifDays} days</strong><p>${soon.length ? esc(soon.slice(0, 2).map(f => f.name).join(', ')) + (soon.length > 2 ? '…' : '') : 'Nothing urgent right now. Keep it that way.'}</p></div>
+    <div class="ov-card ov-record"><span class="ov-kicker">WASTE LOGGED THIS MONTH</span><div class="ov-money">RM ${waste.toFixed(2)}</div><div class="ov-side"><span><strong>${expired.length}</strong> expired items currently tracked</span></div><span class="ov-foot">Based on entries recorded in your waste log.</span></div>
   </section>
 
   <div class="hd-work">
@@ -126,6 +127,8 @@ function renderHome() {
     <button onclick="switchView('receipt')">${ic('receipt')}Scan receipt</button>
     <button onclick="switchView('waste')">${ic('waste')}Waste log</button>
   </div>
+
+  <section class="hd-impact-intro"><div><span class="ex-tag">BEYOND THE PANTRY</span><h3>Small kitchen choices. Bigger collective impact.</h3><p>FoodLoop starts with better food management, then helps build habits that support a more sustainable food system.</p></div><div class="impact-pill"><span class="impact-dot"></span> Manage · Use · Share · Improve</div></section>
 
   <div class="hd-explore">
     <article class="ex-aware">
@@ -151,7 +154,7 @@ function renderHome() {
   </div>
 
   <section class="hd-life" aria-label="Food lifecycle">
-    <h3>The Food Keeper journey</h3>
+    <h3>The FoodLoop journey</h3>
     <ol>
       <li><button onclick="switchView('receipt')"><i></i><b>Purchased</b><small>Receipt scanner</small></button></li>
       <li><button onclick="switchView('pantry')"><i></i><b>Stored</b><small>Pantry tracker</small></button></li>
@@ -160,6 +163,38 @@ function renderHome() {
       <li><button onclick="switchView('waste')"><i></i><b>Reviewed</b><small>Waste log</small></button></li>
     </ol>
   </section>`;
+}
+
+// ── FoodLoop Impact Center：只展示用户真实记录，不推算未经验证的环保成果 ──
+function renderImpactCenter() {
+  const root = document.getElementById('impact-center');
+  if (!root) return;
+  const now = new Date();
+  const monthKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  const months = Array.from({length: 6}, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (5-i), 1);
+    const key = monthKey(d);
+    const entries = wasteLog.filter(w => (w.date || '').startsWith(key));
+    return { label: d.toLocaleDateString(undefined, {month:'short'}), count: entries.length,
+      value: entries.reduce((sum, w) => sum + (Number(w.price) || 0), 0) };
+  });
+  const maxValue = Math.max(1, ...months.map(m => m.value));
+  const soon = foods.filter(f => { const d = daysLeft(f.expiry); return d !== null && d >= 0 && d <= notifDays; }).length;
+  const totalWasteValue = wasteLog.reduce((sum, w) => sum + (Number(w.price) || 0), 0);
+  const thisMonth = wasteLog.filter(w => (w.date || '').startsWith(monthKey(now)));
+  const bars = months.map(m => `<div class="impact-month"><div class="impact-bar-wrap" title="${m.count} logged item(s), RM ${m.value.toFixed(2)}"><div class="impact-bar" style="height:${Math.max(4, m.value/maxValue*100)}%"></div></div><b>${m.label}</b><small>RM ${m.value.toFixed(0)}</small></div>`).join('');
+  root.innerHTML = `
+    <header class="impact-page-hero"><div><span class="ex-tag">YOUR FOODLOOP IMPACT</span><h2>Make every resource count.</h2><p>A transparent view of your food-management activity, based on the records in your account.</p></div><div class="impact-hero-mark">${ic('sprout','54px')}</div></header>
+    <div class="impact-metrics">
+      <article class="impact-metric"><span>ITEMS IN YOUR PANTRY</span><strong>${foods.length}</strong><small>Currently tracked ingredients</small></article>
+      <article class="impact-metric"><span>NEAR EXPIRY</span><strong>${soon}</strong><small>Within your ${notifDays}-day reminder window</small></article>
+      <article class="impact-metric"><span>WASTE ENTRIES THIS MONTH</span><strong>${thisMonth.length}</strong><small>Items recorded in your waste log</small></article>
+      <article class="impact-metric"><span>RECORDED WASTE VALUE</span><strong>RM ${totalWasteValue.toFixed(2)}</strong><small>Sum of values entered in your waste log</small></article>
+    </div>
+    <section class="impact-chart-card"><div class="impact-section-head"><div><span class="ex-tag">PERSONAL TRACKING</span><h3>Waste log — last 6 months</h3><p>Recorded monetary value by month. Months with no entries show RM 0.</p></div><button class="hd-link" onclick="switchView('waste')">Open waste log ${ic('arrow')}</button></div>
+      <div class="impact-chart">${bars}</div><div class="impact-chart-note">This chart reflects recorded values only. It does not estimate food weight, carbon savings or donations.</div>
+    </section>
+    <section class="impact-next-grid"><article><span class="impact-next-icon">${ic('basket','25px')}</span><h3>Manage</h3><p>Keep your pantry accurate and check what needs attention.</p><button class="hd-link" onclick="switchView('pantry')">Manage pantry ${ic('arrow')}</button></article><article><span class="impact-next-icon">${ic('brain','25px')}</span><h3>Use smarter</h3><p>Plan meals around ingredients that should be used first.</p><button class="hd-link" onclick="switchView('recipes')">Explore recipes ${ic('arrow')}</button></article><article><span class="impact-next-icon">${ic('store','25px')}</span><h3>Share resources</h3><p>Verified organisations can access FoodLoop's donation and surplus-food matching workspace.</p><button class="hd-link" onclick="openPanel()">Account settings ${ic('arrow')}</button></article></section>`;
 }
 
 // ── 包装现有函数（不改 app.js）──
