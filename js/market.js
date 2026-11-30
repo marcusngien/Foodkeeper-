@@ -101,7 +101,7 @@
     ensureWatches();
     if (view === 'biz-mine' && formOpen && $('mk-shell') && $('mk-shell').dataset.view === view) { paint(); return; }          // 正在填表：只更新列表
     const t = { 'biz-mine': ['green', 'My listings', 'Post surplus food to donate or sell. We only match you with people. You arrange pickup directly.'],
-                'biz-board': ['green', label('biz-board'), can('receiver') ? 'Donations from sellers in your state. Accept the ones you can collect.' : 'Surplus food and food-recovery material for sale.'],
+                'biz-board': ['green', label('biz-board'), can('receiver') ? 'Discover surplus food shared by verified organisations in your state.' : 'Connect with organisations offering surplus food and food-recovery resources.'],
                 'biz-deals': ['blue', label('biz-deals'), 'Confirm what you collected, or follow up on the offers you showed interest in.'] }[view];
     root.innerHTML = `<section class="pg-view pg-biz" id="mk-shell" data-view="${view}">${hero(...t)}<div id="mk-top"></div><div id="mk-dyn"></div></section>`;
     if (view === 'biz-mine') drawTop();
@@ -177,8 +177,11 @@
   function boardHtml() {
     const r = can('receiver'), b = can('buyer');
     if (!boardTab || (boardTab === 'donate' && !r) || (boardTab === 'sell' && !b)) boardTab = r ? 'donate' : 'sell';
-    const tabs = r && b ? `<div class="pg-chips"><button class="pg-chip blue ${boardTab === 'donate' ? 'on' : ''}" onclick="fkMarket.tab('donate')">Donations (${data.donations.filter(live).length})</button><button class="pg-chip blue ${boardTab === 'sell' ? 'on' : ''}" onclick="fkMarket.tab('sell')">For sale (${data.sales.filter(live).length})</button></div>` : '';
-    return `${errBox(['donations', 'sales'])}${tabs}${boardTab === 'donate' ? donationList() : saleList()}`;
+    const donationCount = data.donations.filter(live).length;
+    const saleCount = data.sales.filter(live).length;
+    const tabs = r && b ? `<div class="pg-chips mk-community-tabs"><button class="pg-chip blue ${boardTab === 'donate' ? 'on' : ''}" onclick="fkMarket.tab('donate')">Donations <span>${donationCount}</span></button><button class="pg-chip blue ${boardTab === 'sell' ? 'on' : ''}" onclick="fkMarket.tab('sell')">Food recovery <span>${saleCount}</span></button></div>` : '';
+    const intro = `<section class="mk-community"><div class="mk-community-copy"><span class="mk-eyebrow">FOODLOOP COMMUNITY</span><h3>Good food deserves another destination.</h3><p>Connect surplus food with organisations that can use it. Browse available offers, coordinate collection directly, and help keep useful resources in circulation.</p></div><div class="mk-community-stats"><div><strong>${donationCount + saleCount}</strong><span>open listings</span></div><div><strong>${donationCount}</strong><span>donations</span></div><div><strong>${saleCount}</strong><span>recovery offers</span></div></div><p class="mk-community-note">FoodLoop connects participants. Collection, transport and any payment are arranged directly between organisations.</p></section>`;
+    return `${intro}${errBox(['donations', 'sales'])}${tabs}${boardTab === 'donate' ? donationList() : saleList()}`;
   }
   const live = l => { const n = daysLeft(l.expiry); return n === null || n >= 0; };
   function donationList() {
@@ -307,6 +310,6 @@
     const soon = data.mine.filter(l => l.mode === 'donate' && l.status === 'open' && daysLeft(l.expiry) !== null && daysLeft(l.expiry) <= SOON_DAYS);
     const warn = soon.length ? `<div class="mk-warn"><span aria-hidden="true">${ic('alert')}</span><div><b>${soon.length} donation${soon.length > 1 ? 's' : ''} close to expiry with no receiver</b>They may go to waste. You can convert them to a sale for food-recovery buyers.<br><button class="pg-btn solid" onclick="bizGo('biz-mine')">Review listings</button></div></div>` : '';
     const text = [can('seller') && 'post surplus food', can('receiver') && 'accept donations near you', can('buyer') && 'browse food-resource listings'].filter(Boolean).join(', ');
-    return card('Food board', `<p class="pg-muted">Here you can ${text}. We match people; pickup and payment are arranged directly between you.</p>${warn}<div class="pg-actions">${n.map(([id, l]) => `<button class="pg-btn line" onclick="bizGo('${id}')">${l}</button>`).join('')}</div>`, 'tint-green');
+    return card('FoodLoop Community Exchange', `<p class="pg-muted">Here you can ${text}. We match people; pickup and payment are arranged directly between you.</p>${warn}<div class="pg-actions">${n.map(([id, l]) => `<button class="pg-btn line" onclick="bizGo('${id}')">${l}</button>`).join('')}</div>`, 'tint-green');
   }
 })();
