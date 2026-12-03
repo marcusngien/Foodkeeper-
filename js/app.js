@@ -1236,8 +1236,35 @@ async function toggleNotif() {
 
 // ── PUTER（按需登录）──
 async function ensurePuter() {
-  if (!window.puter) throw new Error('Puter not loaded');
+  if (!window.puter) throw new Error('Puter not loaded (js.puter.com 被拦截或网络问题)');
   if (!puter.auth.isSignedIn()) await puter.auth.signIn();
+}
+
+// 统一的 AI 调用：先用默认模型，失败再依次换备用模型，并把真正的错误信息带出来
+const AI_FALLBACK_MODELS = ['gpt-5-nano', 'gpt-5.4-nano', 'claude-haiku-5-5'];
+function puterErrMsg(e) {
+  return (e && (e.error && e.error.message || e.message || e.msg)) || JSON.stringify(e) || String(e);
+}
+function puterText(r) {
+  const c = r && r.message && r.message.content;
+  if (Array.isArray(c)) return c.map(x => x.text || '').join('');
+  if (typeof c === 'string') return c;
+  return r.toString();
+}
+async function aiChat(prompt, file) {
+  let lastErr;
+  for (const model of [undefined, ...AI_FALLBACK_MODELS]) {
+    try {
+      const opts = model ? { model } : undefined;
+      const r = file ? await puter.ai.chat(prompt, file, false, opts || {})
+                     : await puter.ai.chat(prompt, opts || {});
+      return puterText(r);
+    } catch (e) {
+      lastErr = e;
+      console.warn('[Puter AI] 模型', model || '(default)', '失败:', puterErrMsg(e), e);
+    }
+  }
+  throw lastErr;
 }
 
 // ── AI RECIPES ──
@@ -1259,17 +1286,17 @@ Requirements:
 - Output ONLY clean HTML. No inline CSS or style attributes.
 - Use <h3> for each recipe name with a food emoji.
 - Use <ul> for ingredients and <ol> for step-by-step directions.`;
-    const response = await puter.ai.chat(prompt);
+    const response = await aiChat(prompt);
     if (outputDiv) {
       outputDiv.innerHTML = `
         <div class="recipe-card" style="background:var(--surface);padding:24px;border-radius:12px;border:1px solid var(--border2);margin-top:15px;">
           <span style="background:var(--accent);color:white;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;display:inline-block;margin-bottom:15px;">FoodLoop AI Custom Menu</span>
-          <div class="ai-generated-html">${response.toString()}</div>
+          <div class="ai-generated-html">${response}</div>
         </div>`;
     }
   } catch(e) {
     console.error(e);
-    if (outputDiv) outputDiv.innerHTML = `<div style="background:var(--red-bg);color:var(--red-text);padding:12px;border-radius:8px;">${ic('alert')} AI generation failed. Please try again.</div>`;
+    if (outputDiv) outputDiv.innerHTML = `<div style="background:var(--red-bg);color:var(--red-text);padding:12px;border-radius:8px;">${ic('alert')} AI generation failed: ${esc(puterErrMsg(e))}</div>`;
   }
 }
 
@@ -1317,8 +1344,8 @@ async function processReceiptImage() {
     const prompt = `You are a receipt parser. Find all food items, filter out non-food items like taxes and services. Estimate expiry days for each item. Output ONLY a valid JSON array:
 [{"name":"Item","price":1.99,"category":"dairy","estimated_expiry_days":7,"location":"fridge","emoji":"🥛"}]
 Categories: dairy, produce, meat, grain, other. Locations: fridge, freezer, pantry.`;
-    const response = await puter.ai.chat(prompt, file);
-    let raw = response.toString().trim();
+    const response = await aiChat(prompt, file);
+    let raw = response.trim();
     let match = raw.match(/\[\s*\{.*\}\s*\]/s);
     scannedReceiptItems = JSON.parse(match ? match[0] : raw);
     let tableHTML = `<table><tr><th>Food Item</th><th>Price</th><th>Est. Expiry</th><th>Storage</th></tr>`;
@@ -1338,7 +1365,7 @@ Categories: dairy, produce, meat, grain, other. Locations: fridge, freezer, pant
     confetti(); toast('Receipt scanned successfully!');
   } catch(e) {
     console.error(e);
-    if (outputDiv) outputDiv.innerHTML = `<div style="background:var(--red-bg);color:var(--red-text);padding:12px;border-radius:8px;">${ic('alert')} Scan failed. Ensure image is clear and try again.</div>`;
+    if (outputDiv) outputDiv.innerHTML = `<div style="background:var(--red-bg);color:var(--red-text);padding:12px;border-radius:8px;">${ic('alert')} Scan failed: ${esc(puterErrMsg(e))}</div>`;
   } finally {
     if (scanBtn) { scanBtn.disabled = false; scanBtn.textContent = 'Analyze & Compute Total'; }
   }
