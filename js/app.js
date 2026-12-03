@@ -1240,8 +1240,8 @@ async function ensurePuter() {
   if (!puter.auth.isSignedIn()) await puter.auth.signIn();
 }
 
-// 统一的 AI 调用：先用默认模型，失败再依次换备用模型，并把真正的错误信息带出来
-const AI_FALLBACK_MODELS = ['gpt-5-nano', 'gpt-5.4-nano', 'claude-haiku-5-5'];
+// 统一的 AI 调用：按顺序尝试指定的模型（默认模型已失效），并把真正的错误信息带出来
+const AI_FALLBACK_MODELS = ['gemini-2.5-flash-lite', 'claude-haiku-5-5', 'gemini-3.1-flash-lite'];
 function puterErrMsg(e) {
   return (e && (e.error && e.error.message || e.message || e.msg)) || JSON.stringify(e) || String(e);
 }
@@ -1253,11 +1253,11 @@ function puterText(r) {
 }
 async function aiChat(prompt, file) {
   let lastErr;
-  for (const model of [undefined, ...AI_FALLBACK_MODELS]) {
+  for (const model of AI_FALLBACK_MODELS) {
     try {
-      const opts = model ? { model } : undefined;
-      const r = file ? await puter.ai.chat(prompt, file, false, opts || {})
-                     : await puter.ai.chat(prompt, opts || {});
+      const opts = { model };
+      const r = file ? await puter.ai.chat(prompt, file, false, opts)
+                     : await puter.ai.chat(prompt, opts);
       return puterText(r);
     } catch (e) {
       lastErr = e;
